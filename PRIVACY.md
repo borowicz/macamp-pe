@@ -33,6 +33,7 @@ A running General Purpose plug-in receives track metadata and playback state, se
 - **API 1 (legacy):** track and playlist events include absolute local paths and full source URLs for compatibility.
 - **API 2:** track metadata is sent by default without source locations. A plug-in must declare `track.file` to receive local file paths, and `track.stream-url` to receive HTTP(S) source URLs. The internal `subsonic://` and `upnp://` identifiers are not sent by API 2.
 - `playlist.read` grants playlist metadata, not source locations by itself. A plugin that also needs file paths or HTTP(S) URLs must declare the corresponding capability.
+- `cache` grants the per-plugin cache directory path in `hello.cache`; API 2 omits it otherwise.
 - `track.gain` sends the local file path in its dedicated `prepare` event so the plug-in can read tags or measure audio.
 
 Bundled plug-ins have been migrated to API 2 and declare only the source-location capabilities they need. Third-party API 1 plug-ins retain their legacy data access until their publishers migrate them.

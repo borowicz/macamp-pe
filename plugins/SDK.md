@@ -161,7 +161,7 @@ MacAmp's plug-in contract follows six rules:
 | `settings` | `MacAmpPluginSettings` (`checkbox`, `text`, `choice`) and `setting` command |
 | `settings.number` | Integer `number` setting (`min`, `max`, `default`) |
 | `settings.qr` | Read-only `qr` setting: a value the plug-in sets, shown as selectable text and a QR code (since 0.14) |
-| `cache` | `hello.cache` per-plug-in cache directory |
+| `cache` | `hello.cache` per-plug-in cache directory; sent in API 2 only when `cache` is declared |
 | `track.file` | Local source path in `track.url` and `track.file` fields on API 2 `track` and `playlist` events |
 | `track.stream-url` | HTTP(S) source URL in `track.url` on API 2 `track` and `playlist` events |
 | `errors` | `error` event and optional `req` correlation field |
@@ -409,8 +409,9 @@ MacAmp Graphite player skin draws its own title bars with, so the plug-in window
   (the Remote plug-in) keeps working.
 - `settings` (object): current values for keys declared in `MacAmpPluginSettings`.
 - `supports` (array of strings): stable capability names this MacAmp offers, in table order.
-- `cache` (string): writable path `Caches/MacAmp/Plugins/<id>`. Create the directory when needed;
-  MacAmp's **Clear cache** deletes files inside it.
+- `cache` (string, optional in API 2): writable path `Caches/MacAmp/Plugins/<id>`. API 2 sends it only to
+  plug-ins that declare `cache`; API 1 always receives it. Create the directory when needed; MacAmp's
+  **Clear cache** deletes files inside it.
 
 ### `track`
 

@@ -546,9 +546,13 @@ final class GeneralPluginHost {
     }
 
     private func helloEvent(for plugin: PluginManager.General) -> [String: Any] {
-        ["event": "hello", "api": plugin.api, "version": AppConstants.App.version,
-         "offline": actions.offline(), "settings": jsonSettings(settings(for: plugin)),
-         "supports": PluginCapability.supportedNames(for: plugin.kind), "cache": Self.cacheFolder(for: plugin.id).path]
+        var event: [String: Any] = ["event": "hello", "api": plugin.api, "version": AppConstants.App.version,
+                                    "offline": actions.offline(), "settings": jsonSettings(settings(for: plugin)),
+                                    "supports": PluginCapability.supportedNames(for: plugin.kind)]
+        if plugin.api < 2 || plugin.requires.contains("cache") {
+            event["cache"] = Self.cacheFolder(for: plugin.id).path
+        }
+        return event
     }
 
     private func trackEvent(for plugin: PluginManager.General) -> [String: Any]? {

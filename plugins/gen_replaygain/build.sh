@@ -36,7 +36,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
-    <array><string>track.gain</string><string>playlist.read</string><string>track.file</string></array>
+    <array><string>cache</string><string>track.gain</string><string>playlist.read</string><string>track.file</string></array>
     <key>MacAmpPluginSettings</key>
     <array>
         <dict>

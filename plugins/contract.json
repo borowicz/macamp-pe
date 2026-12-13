@@ -159,7 +159,7 @@
         "offline": { "type": "boolean", "required": true },
         "settings": { "type": "object", "required": true },
         "supports": { "type": "array<string>", "required": true },
-        "cache": { "type": "string", "required": true, "capability": "cache" }
+        "cache": { "type": "string", "required": false, "capability": "cache", "rule": "API 1 always receives the path; API 2 receives it only with the cache capability" }
       }
     },
     "track": {
