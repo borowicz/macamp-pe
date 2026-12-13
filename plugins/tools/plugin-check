@@ -636,6 +636,7 @@ def validate_general_plist(bundle, info, contract, api_host, report):
         "info": info,
         "tool": tool_path,
         "api": api,
+        "requires": requires,
         "uses_network": uses_network,
         "settings_by_key": settings_by_key,
         "default_settings": default_settings,
