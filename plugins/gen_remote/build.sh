@@ -37,7 +37,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
     <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <key>MacAmpPluginRequires</key>
-    <array><string>player.options</string><string>player.eq</string><string>playlist.read</string><string>skin.colors</string><string>settings.number</string><string>settings.qr</string></array>
+    <array><string>player.options</string><string>player.eq</string><string>playlist.read</string><string>skin.colors</string><string>settings.number</string><string>settings.qr</string><string>track.metadata</string></array>
     <key>MacAmpPluginSettings</key>
     <array>
         <dict>

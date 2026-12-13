@@ -35,7 +35,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
-    <array><string>notify</string></array>
+    <array><string>notify</string><string>track.metadata</string></array>
 </dict>
 </plist>
 EOF
