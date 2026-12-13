@@ -28,7 +28,7 @@ extension PluginManager {
         static let requiresKey = "MacAmpPluginRequires"
         static let bundleIdentifierKey = "CFBundleIdentifier"
         static let bundleVersionKey = "CFBundleShortVersionString"
-        /// One API for now: new features arrive as named capabilities (`hello.supports`), not as API numbers
+        /// API 1 preserves legacy payloads; API 2 scopes track data to declared capabilities.
         static let supportedGeneralAPI = 1...2
     }
 
