@@ -205,7 +205,6 @@ final class RemoteByteSource {
                 throw RemoteReadError.noRanges
             }
             expectedLength = range.end - range.start + 1
-            if size == nil { condition.withLock { knownSize = range.total } }
         case 200 where index == 0:
             // Some small servers ignore Range; accept only a complete file that fits in one block.
             guard http.expectedContentLength < 0 || http.expectedContentLength <= Self.blockSize else {
@@ -232,7 +231,12 @@ final class RemoteByteSource {
             data.append(byte)
         }
         guard expectedLength == nil || Int64(data.count) == expectedLength else { throw RemoteReadError.noRanges }
-        if http.statusCode == 200 { condition.withLock { knownSize = Int64(data.count) } }
+        condition.withLock {
+            if http.statusCode == 200 { knownSize = Int64(data.count) }
+            else if knownSize == nil, let total = Self.parseContentRange(http.value(forHTTPHeaderField: "Content-Range"))?.total {
+                knownSize = total
+            }
+        }
         return data
     }
 

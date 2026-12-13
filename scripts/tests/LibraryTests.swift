@@ -130,6 +130,8 @@ func libraryTests() {
     }
 
     testGroup("Subsonic: token, responses, subsonic:// tracks") {
+        assertEqual(Subsonic.maxAPIResponseBytes, 32 << 20, "Subsonic JSON response memory ceiling")
+        assertEqual(Subsonic.maxCoverArtBytes, 12 << 20, "Subsonic cover art memory ceiling")
         // Token example from the Subsonic API docs
         assertEqual(Subsonic.token(password: "sesame", salt: "c19b2d"), "26719a1196d2a940705a59634eb18eab", "md5(password + salt)")
         let url = Subsonic.requestURL("ping", server: "http://music.local:4533", user: "admin", password: "sesame", salt: "c19b2d")!.absoluteString
