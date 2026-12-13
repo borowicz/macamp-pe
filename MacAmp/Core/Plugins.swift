@@ -301,6 +301,9 @@ enum CacheStore {
         defer { try? FileManager.default.removeItem(at: temp) }
         try check(response, temp)
         let folder = file.deletingLastPathComponent()
+        let root = folder.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         try? FileManager.default.removeItem(at: file)
@@ -325,8 +328,11 @@ enum CacheStore {
 /// hardware encoder) / AAC; text subtitles → mov_text. All audio tracks and subtitles come along.
 enum PluginConversion {
     static var cacheFolder: URL {
-        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("MacAmp/Converted", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let root = caches.appendingPathComponent("MacAmp", isDirectory: true)
+        let folder = root.appendingPathComponent("Converted", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         return folder

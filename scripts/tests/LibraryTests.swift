@@ -234,6 +234,12 @@ func libraryTests() {
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let got = awaitValue { try? await Subsonic.download(id: "78", to: cache.appendingPathComponent("78.wav"), server: base, user: "u", password: "p") }
         assertEqual(got.flatMap { try? Data(contentsOf: $0) }, wav, "stream: the original file downloaded")
+        let downloadDirectoryMode = (try? FileManager.default.attributesOfItem(atPath: cache.path)[.posixPermissions] as? NSNumber)?.intValue
+        let downloadFileMode = (try? FileManager.default.attributesOfItem(atPath: cache.appendingPathComponent("78.wav").path)[.posixPermissions] as? NSNumber)?.intValue
+        assertEqual(downloadDirectoryMode, 0o700, "Downloaded media cache directory is owner-only")
+        assertEqual(downloadFileMode, 0o600, "Downloaded media cache file is owner-only")
+        let subsonicCacheMode = (try? FileManager.default.attributesOfItem(atPath: Subsonic.cacheFolder.path)[.posixPermissions] as? NSNumber)?.intValue
+        assertEqual(subsonicCacheMode, 0o700, "Existing Subsonic cache directory is tightened to owner-only")
         let missing = awaitValue { () -> String in
             do { _ = try await Subsonic.download(id: "1", to: cache.appendingPathComponent("1.mp3"), server: base, user: "u", password: "p"); return "" }
             catch { return error.localizedDescription }
