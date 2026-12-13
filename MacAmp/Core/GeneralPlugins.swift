@@ -563,7 +563,7 @@ final class GeneralPluginHost {
         return event
     }
 
-    private func trackEvent(for plugin: PluginManager.General) -> [String: Any]? {
+    func trackEvent(for plugin: PluginManager.General) -> [String: Any]? {
         guard let track = actions.track() else { return nil }
         guard plugin.api < 2 || plugin.requires.contains(Constants.trackMetadataCapability) else { return nil }
         return trackFields(track, api: plugin.api, requires: Set(plugin.requires))

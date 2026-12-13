@@ -1645,6 +1645,24 @@ func pluginTests() {
         assertTrue(host.trackFields(internalTrack, api: 2, requires: ["track.metadata", "track.stream-url"])["url"] == nil,
                    "HTTP(S)-only source URL access does not reveal internal media-server identifiers")
 
+        let eventHost = GeneralPluginHost(actions: .init(
+            offline: { true }, track: { local }, playback: { (.stopped, 0) }, volume: { 50 },
+            play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
+            stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }),
+            log: GeneralPluginLog(root: logRoot))
+        let noMetadataPlugin = PluginManager.General(bundle: logRoot, id: "api2-no-metadata", title: "No metadata", version: "1",
+                                                     tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                                     settings: [], requires: [])
+        let metadataPlugin = PluginManager.General(bundle: logRoot, id: "api2-metadata", title: "Metadata", version: "1",
+                                                   tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                                   settings: [], requires: ["track.metadata"])
+        assertTrue(eventHost.trackEvent(for: noMetadataPlugin) == nil,
+                   "API 2 host does not send a current-track event without track.metadata")
+        let metadataEvent = eventHost.trackEvent(for: metadataPlugin)
+        assertEqual(metadataEvent?["title"] as? String, "Track", "track.metadata opt-in receives the current-track event")
+        assertTrue(metadataEvent?["url"] == nil && metadataEvent?["file"] == nil,
+                   "Current-track metadata subscription does not grant source locations")
+
         let api2Plugin = PluginManager.General(bundle: logRoot, id: "api2-no-cache", title: "API 2", version: "1",
                                                tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
                                                settings: [], requires: [])
