@@ -4,7 +4,7 @@ Last reviewed: 13 December 2026.
 
 ## Telemetry and analytics
 
-The MacAmp application code contains no analytics SDK, advertising SDK, usage-telemetry beacon, or automatic crash-reporting service. The committed Swift package dependency is AppUpdater; its pinned source implements update-feed retrieval and signed update downloads, not analytics or crash reporting.
+The MacAmp application code contains no analytics SDK, advertising SDK, usage-telemetry beacon, or automatic crash-reporting service. The committed Swift package dependency is AppUpdater; its pinned source implements update-feed retrieval and signed update downloads, not analytics or crash reporting. This source review cannot rule out collection performed by macOS itself, by visited websites, or by third-party plug-ins.
 
 MacAmp does not create a MacAmp account or send a stable installation identifier to an analytics service. The hardware UUID is read locally only to derive the encryption key used by `LocalSecret`; it is not included in the application's network requests.
 
@@ -14,7 +14,7 @@ This statement concerns MacAmp itself. Websites opened in the Minibrowser, radio
 
 | Feature | When it connects | Data involved | Destination |
 |---|---|---|---|
-| Update check | Automatic checks are enabled by default and run when due (normally no more than once per 24 hours); a manual check is also available. | A request for the update manifest and ordinary connection metadata such as source IP and HTTP headers. The updater does not attach playlists, track history, or a MacAmp account. | The configured HTTPS update feed on GitHub; the legacy release lookup uses the GitHub API. |
+| Update check | Automatic checks are enabled by default. Successful checks are throttled to once per 24 hours; a failed check may be retried on the next launch. A manual check is also available. | A request for the update manifest and ordinary connection metadata such as source IP and HTTP headers. The updater does not attach playlists, track history, or a MacAmp account. | The configured HTTPS update feed on GitHub; the legacy release lookup uses the GitHub API. |
 | Radio directory | When the Internet Radio library is populated or refreshed, and only while at least one source is selected. No source selected means no directory request. | Directory request parameters and the `MacAmp/<version>` User-Agent. Radio Browser search/filtering is performed against the locally cached catalog; the local search phrase is not sent as an API search. | Radio Browser, SomaFM, Xiph/Icecast, or the custom URL configured by the user. |
 | UPnP / DLNA discovery | Only when **Find media servers on the local network** is enabled in Preferences ▸ Media Library. It is off by default. | Generic SSDP `M-SEARCH` multicast discovery on active multicast-capable interfaces; after a response, MacAmp may fetch the device description URL supplied by that device. The discovery request does not include the playlist, track history or user account. | Local network multicast (`239.255.255.250:1900`) and the responding NAS/media-server addresses. |
 | Audio/video playback | When a user plays a remote stream or media-server item. | The requested resource URL and normal protocol headers; the remote server sees the client's network address. Subsonic requests include the account name and salted token in URL query parameters. | The selected radio station, Subsonic server, NAS, or other media host. |

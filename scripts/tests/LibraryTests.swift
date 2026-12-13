@@ -162,6 +162,13 @@ func libraryTests() {
         assertTrue(rejected, "Response exceeding the byte ceiling is cancelled and rejected")
     }
 
+    testGroup("LocalSecret: hardware key fail-closed") {
+        assertTrue(LocalSecret.key(forHardwareUUID: nil) == nil, "Missing hardware UUID never falls back to a fixed encryption key")
+        assertTrue(LocalSecret.key(forHardwareUUID: "") == nil, "Empty hardware UUID never derives a key")
+        assertTrue(LocalSecret.key(forHardwareUUID: "   ") == nil, "Whitespace-only hardware UUID never derives a key")
+        assertTrue(LocalSecret.key(forHardwareUUID: "platform-uuid") != nil, "A valid platform UUID derives a device-local key")
+    }
+
     testGroup("Subsonic: token, responses, subsonic:// tracks") {
         assertEqual(Subsonic.maxAPIResponseBytes, 32 << 20, "Subsonic JSON response memory ceiling")
         assertEqual(Subsonic.maxCoverArtBytes, 12 << 20, "Subsonic cover art memory ceiling")
