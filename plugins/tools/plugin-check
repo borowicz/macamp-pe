@@ -818,24 +818,28 @@ def run_standard_session(meta, contract, api_host, offline, report):
                 "settings": meta["default_settings"],
                 "supports": host_supports_list(contract, min(meta["api"], api_host), meta["kind"]),
             }
-            hello["cache"] = cache_dir
+            if meta["api"] < 2 or "cache" in meta["requires"]:
+                hello["cache"] = cache_dir
 
             runner.send(hello)
             time.sleep(0.15)
-            runner.send({
-                "event": "track",
-                "url": f"file://{dummy_track}",
-                "file": dummy_track,
-                "title": "Probe Track",
-                "artist": "Probe Artist",
-                "album": "Probe Album",
-                "duration": 180.0,
-                "index": 1,
-                "stream": False,
-                "bitrate": 192,
-                "sampleRate": 44100,
-                "channels": 2,
-            })
+            if meta["api"] < 2 or "track.metadata" in meta["requires"]:
+                track_event = {
+                    "event": "track",
+                    "title": "Probe Track",
+                    "artist": "Probe Artist",
+                    "album": "Probe Album",
+                    "duration": 180.0,
+                    "index": 1,
+                    "stream": False,
+                    "bitrate": 192,
+                    "sampleRate": 44100,
+                    "channels": 2,
+                }
+                if meta["api"] < 2 or "track.file" in meta["requires"]:
+                    track_event["url"] = dummy_track
+                    track_event["file"] = dummy_track
+                runner.send(track_event)
             runner.send({"event": "state", "state": "playing", "position": 0.0})
             runner.send({"event": "volume", "value": 75})
             runner.send({"event": "options", "shuffle": False, "repeat": False})
@@ -904,7 +908,8 @@ def run_standard_session(meta, contract, api_host, offline, report):
                 "settings": meta["default_settings"],
                 "supports": host_supports_list(contract, min(meta["api"], api_host), meta["kind"]),
             }
-            hello["cache"] = cache_dir
+            if meta["api"] < 2 or "cache" in meta["requires"]:
+                hello["cache"] = cache_dir
             eof_runner.send(hello)
             time.sleep(0.1)
             eof_runner.close_stdin()
