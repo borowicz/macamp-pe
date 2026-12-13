@@ -129,6 +129,32 @@ func libraryTests() {
         assertEqual(reloaded.folders.map(\.lastPathComponent), ["library"], "Folders remembered for rescans")
     }
 
+    testGroup("Bounded network responses") {
+        let exactBody = Data(repeating: 0x41, count: 128)
+        let exactServer = try TestHTTPServer { _ in ("text/plain", exactBody) }
+        defer { exactServer.stop() }
+        var exactRequest = URLRequest(url: URL(string: "http://127.0.0.1:\(exactServer.port)/exact")!)
+        exactRequest.timeoutInterval = 5
+        let exact = awaitValue { try? await MacAmpNetwork.data(for: exactRequest, maximumBytes: exactBody.count).0 }
+        assertEqual(exact, exactBody, "Response at the byte ceiling is accepted")
+
+        let largeServer = try TestHTTPServer { _ in ("text/plain", Data(repeating: 0x42, count: 1024)) }
+        defer { largeServer.stop() }
+        var largeRequest = URLRequest(url: URL(string: "http://127.0.0.1:\(largeServer.port)/large")!)
+        largeRequest.timeoutInterval = 5
+        let rejected = awaitValue { () -> Bool in
+            do {
+                _ = try await MacAmpNetwork.data(for: largeRequest, maximumBytes: exactBody.count)
+                return false
+            } catch let error as URLError {
+                return error.code == .dataLengthExceedsMaximum
+            } catch {
+                return false
+            }
+        }
+        assertTrue(rejected, "Response exceeding the byte ceiling is cancelled and rejected")
+    }
+
     testGroup("Subsonic: token, responses, subsonic:// tracks") {
         assertEqual(Subsonic.maxAPIResponseBytes, 32 << 20, "Subsonic JSON response memory ceiling")
         assertEqual(Subsonic.maxCoverArtBytes, 12 << 20, "Subsonic cover art memory ceiling")
