@@ -274,7 +274,7 @@ public class ICYStreamSession: NSObject, URLSessionDataDelegate {
         request.timeoutInterval = 10
         request.setValue(AppConstants.App.streamUserAgent, forHTTPHeaderField: "User-Agent")
         
-        guard let (data, _) = try? await MacAmpNetwork.session.data(for: request) else {
+        guard let (data, _) = try? await MacAmpNetwork.data(for: request, maximumBytes: MacAmpNetwork.maxPlaylistBytes) else {
             return url
         }
         let content = TextEncoding.decode(data)

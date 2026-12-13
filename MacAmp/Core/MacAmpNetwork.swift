@@ -37,6 +37,25 @@ public enum MacAmpNetwork {
         return config
     }
 
+    /// Maximum size of remote playlists accepted by the stream resolvers.
+    static let maxPlaylistBytes = 1 << 20
+
+    /// Reads a response without allowing an untrusted server to grow a Data buffer without bound.
+    static func data(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse) {
+        guard maximumBytes >= 0 else { throw URLError(.badURL) }
+        let (bytes, response) = try await session.bytes(for: request)
+        var data = Data()
+        data.reserveCapacity(min(maximumBytes, 64 << 10))
+        for try await byte in bytes {
+            guard data.count < maximumBytes else {
+                bytes.task.cancel()
+                throw URLError(.dataLengthExceedsMaximum)
+            }
+            data.append(byte)
+        }
+        return (data, response)
+    }
+
     /// Shared session for short requests (playlist downloads), rebuilt when the proxy changes.
     public static var session: URLSession {
         let proxy = PersistenceManager.shared.state.httpProxy

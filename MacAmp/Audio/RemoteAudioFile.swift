@@ -73,7 +73,10 @@ final class RemoteByteSource {
 
     /// Copies up to `count` bytes at `offset` into `buffer`, waiting for the network; fewer at the end of the file
     func read(at offset: Int64, count: Int, into buffer: UnsafeMutableRawPointer) throws -> Int {
-        let end = min(size, offset + Int64(count))
+        guard offset >= 0, count > 0 else { return 0 }
+        let (requestedEnd, overflow) = offset.addingReportingOverflow(Int64(count))
+        let end = min(size, overflow ? Int64.max : requestedEnd)
+        guard offset < end else { return 0 }
         var position = offset
         var copied = 0
         while position < end {
@@ -178,6 +181,7 @@ final class RemoteByteSource {
     }
 
     private func fetch(_ index: Int64) async throws -> Data {
+        guard index >= 0 else { throw RemoteReadError.noRanges }
         let start = index * Self.blockSize
         let size = condition.withLock { knownSize }
         let end = min(size ?? Int64.max, start + Self.blockSize) - 1
@@ -185,16 +189,30 @@ final class RemoteByteSource {
         request.timeoutInterval = Self.timeout
         request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else { throw RemoteReadError.http(0) }
+        guard let http = response as? HTTPURLResponse else {
+            bytes.task.cancel()
+            throw RemoteReadError.http(0)
+        }
+
+        let expectedLength: Int64?
         switch http.statusCode {
         case 206:
-            if size == nil {
-                guard let total = Self.totalSize(http.value(forHTTPHeaderField: "Content-Range")) else { throw RemoteReadError.noRanges }
-                condition.withLock { knownSize = total }
+            guard let range = Self.parseContentRange(http.value(forHTTPHeaderField: "Content-Range")),
+                  range.start == start,
+                  range.end == min(range.total - 1, start + Self.blockSize - 1),
+                  size == nil || range.total == size else {
+                bytes.task.cancel()
+                throw RemoteReadError.noRanges
             }
-        case 200 where index == 0 && (0...Self.blockSize).contains(http.expectedContentLength):
-            // A file smaller than one block may come whole
-            break
+            expectedLength = range.end - range.start + 1
+            if size == nil { condition.withLock { knownSize = range.total } }
+        case 200 where index == 0:
+            // Some small servers ignore Range; accept only a complete file that fits in one block.
+            guard http.expectedContentLength < 0 || http.expectedContentLength <= Self.blockSize else {
+                bytes.task.cancel()
+                throw RemoteReadError.noRanges
+            }
+            expectedLength = http.expectedContentLength >= 0 ? http.expectedContentLength : nil
         case 200:
             bytes.task.cancel()
             throw RemoteReadError.noRanges
@@ -202,17 +220,37 @@ final class RemoteByteSource {
             bytes.task.cancel()
             throw RemoteReadError.http(http.statusCode)
         }
+
+        let maximumBytes = expectedLength ?? Self.blockSize
         var data = Data()
-        data.reserveCapacity(Int(Self.blockSize))
-        for try await byte in bytes { data.append(byte) }
+        data.reserveCapacity(Int(maximumBytes))
+        for try await byte in bytes {
+            guard Int64(data.count) < maximumBytes else {
+                bytes.task.cancel()
+                throw RemoteReadError.noRanges
+            }
+            data.append(byte)
+        }
+        guard expectedLength == nil || Int64(data.count) == expectedLength else { throw RemoteReadError.noRanges }
         if http.statusCode == 200 { condition.withLock { knownSize = Int64(data.count) } }
         return data
     }
 
-    /// "bytes 0-262143/7056044" → 7056044
-    static func totalSize(_ contentRange: String?) -> Int64? {
-        guard let total = contentRange?.split(separator: "/").last else { return nil }
-        return Int64(total.trimmingCharacters(in: .whitespaces))
+    /// Parses a single byte range, for example "bytes 0-262143/7056044".
+    static func parseContentRange(_ contentRange: String?) -> (start: Int64, end: Int64, total: Int64)? {
+        guard let contentRange else { return nil }
+        let parts = contentRange.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0].lowercased() == "bytes" else { return nil }
+        let rangeAndTotal = String(parts[1]).split(separator: "/", omittingEmptySubsequences: false)
+        guard rangeAndTotal.count == 2,
+              let total = Int64(rangeAndTotal[1].trimmingCharacters(in: .whitespaces)),
+              total > 0 else { return nil }
+        let bounds = rangeAndTotal[0].split(separator: "-", omittingEmptySubsequences: false)
+        guard bounds.count == 2,
+              let start = Int64(bounds[0].trimmingCharacters(in: .whitespaces)),
+              let end = Int64(bounds[1].trimmingCharacters(in: .whitespaces)),
+              start >= 0, end >= start, end < total else { return nil }
+        return (start, end, total)
     }
 }
 

@@ -818,6 +818,14 @@ func audioTests() {
         let extreme = HLSPlaylist.parse("#EXT-X-TARGETDURATION:inf\n#EXT-X-MEDIA-SEQUENCE:9223372036854775807\nseg.ts", base: base)
         assertTrue(extreme.mediaSequence == Int.max / 2 && extreme.targetDuration == HLSPlaylist.defaultTargetDuration, "HLS sequence and infinite duration bounded")
         assertEqual(HLSPlaylist.parse("#EXT-X-TARGETDURATION:1e30", base: base).targetDuration, HLSPlaylist.maxTargetDuration, "Huge target duration capped")
+        assertEqual(MacAmpNetwork.maxPlaylistBytes, 1 << 20, "Remote playlists have a 1 MiB memory ceiling")
+        assertEqual(HLSStreamSession.maxSegmentBytes, 16 << 20, "HLS audio segments have a 16 MiB memory ceiling")
+        let range = RemoteByteSource.parseContentRange("bytes 0-262143/7056044")
+        assertTrue(range?.start == 0 && range?.end == 262143 && range?.total == 7056044, "Content-Range parser accepts a valid byte range")
+        assertTrue(RemoteByteSource.parseContentRange("bytes 262144-524287/7056044")?.start == 262144, "Content-Range parser preserves subsequent block offsets")
+        for invalid in [nil, "items 0-10/100", "bytes */100", "bytes 10-0/100", "bytes 0-100/100", "bytes 0-1/*", "bytes 0-1/0"] {
+            assertTrue(RemoteByteSource.parseContentRange(invalid) == nil, "Malformed Content-Range rejected: \(invalid ?? "nil")")
+        }
         let local = HLSPlaylist.parse("#EXT-X-MEDIA:TYPE=AUDIO,URI=\"file:///etc/a.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nfile:///etc/v.m3u8\nfile:///etc/passwd\nseg.ts", base: base)
         assertTrue(local.audioRenditions.isEmpty && local.variants.isEmpty && local.segments.map(\.scheme) == [base.scheme], "HLS: files on this Mac dropped, web segments kept")
 
