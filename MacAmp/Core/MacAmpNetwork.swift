@@ -41,9 +41,10 @@ public enum MacAmpNetwork {
     static let maxPlaylistBytes = 1 << 20
 
     /// Reads a response without allowing an untrusted server to grow a Data buffer without bound.
-    static func data(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse) {
+    static func data(for request: URLRequest, maximumBytes: Int,
+                     delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, URLResponse) {
         guard maximumBytes >= 0 else { throw URLError(.badURL) }
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
         if response.expectedContentLength > Int64(maximumBytes) {
             bytes.task.cancel()
             throw URLError(.dataLengthExceedsMaximum)

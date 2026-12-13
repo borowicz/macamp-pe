@@ -64,6 +64,9 @@ public enum UPnP {
     /// Browse asks for this many children at a time; `maxEntries` stops a runaway folder
     static let pageSize = 500
     static let maxEntries = 20_000
+    static let maxDescriptionBytes = 1 << 20
+    static let maxBrowseBytes = 8 << 20
+    static let maxAlbumArtBytes = 12 << 20
 
     // MARK: Discovery (SSDP)
 
@@ -209,7 +212,8 @@ public enum UPnP {
 
     static func server(at location: URL) async throws -> UPnPServer? {
         guard isOnLocalNetwork(location) else { throw UPnPError(message: "Media server address is outside the local network") }
-        return parseDescription(try await fetch(URLRequest(url: location, timeoutInterval: requestTimeout)), location: location)
+        return parseDescription(try await fetch(URLRequest(url: location, timeoutInterval: requestTimeout),
+                                                maximumBytes: maxDescriptionBytes), location: location)
     }
 
     /// The device description: its name, UDN and ContentDirectory (nil for a device without one)
@@ -389,7 +393,8 @@ public enum UPnP {
         guard let art = item?.albumArt, isSameLocalNetwork(art, server.control) else { return nil }
         var request = URLRequest(url: art, timeoutInterval: requestTimeout)
         request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await MacAmpNetwork.session.data(for: request, delegate: UPnPNoRedirectDelegate())
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maxAlbumArtBytes,
+                                                            delegate: UPnPNoRedirectDelegate())
         guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType?.hasPrefix("image/") != false else { return nil }
         return data
     }
@@ -446,9 +451,10 @@ public enum UPnP {
 
     // MARK: Helpers
 
-    static func fetch(_ request: URLRequest) async throws -> Data {
+    static func fetch(_ request: URLRequest, maximumBytes: Int = maxBrowseBytes) async throws -> Data {
         guard !MacAmpNetwork.isOffline else { throw MacAmpNetwork.offlineError }
-        let (data, response) = try await MacAmpNetwork.session.data(for: request, delegate: UPnPNoRedirectDelegate())
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maximumBytes,
+                                                            delegate: UPnPNoRedirectDelegate())
         // A SOAP fault comes with HTTP 500 and a body that says why
         if let http = response as? HTTPURLResponse, http.statusCode != 200, http.statusCode != 500 {
             throw UPnPError(message: "Server answered HTTP \(http.statusCode)")

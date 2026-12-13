@@ -330,6 +330,9 @@ func libraryTests() {
     }
 
     testGroup("Media servers (UPnP / DLNA): SSDP, description, Browse, upnp:// tracks") {
+        assertEqual(UPnP.maxDescriptionBytes, 1 << 20, "UPnP descriptions are bounded")
+        assertEqual(UPnP.maxBrowseBytes, 8 << 20, "UPnP Browse XML responses are bounded")
+        assertEqual(UPnP.maxAlbumArtBytes, 12 << 20, "UPnP cover art responses are bounded")
         assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://127.0.0.1:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
                     URL(string: "http://127.0.0.1:8200/rootDesc.xml"), "SSDP answer: local LOCATION accepted")
         assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nLocation: https://8.8.8.8/rootDesc.xml\r\n\r\n") == nil,

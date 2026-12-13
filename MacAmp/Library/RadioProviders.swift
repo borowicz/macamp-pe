@@ -78,26 +78,26 @@ public enum RadioProviders {
         case .radiobrowser:
             return try await RadioDirectory.stations(limit: limit)
         case .somafm:
-            let data = try await fetchData(somaFMURL, timeout: requestTimeout)
+            let data = try await fetchData(somaFMURL, timeout: requestTimeout, maximumBytes: 1 << 20)
             return try parseSomaFMJSON(data)
         case .icecast:
-            let data = try await fetchData(icecastURL, timeout: icecastTimeout)
+            let data = try await fetchData(icecastURL, timeout: icecastTimeout, maximumBytes: 16 << 20)
             return parseIcecastXML(data, limit: limit)
         case .custom:
             let trimmed = customURL.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
                 throw URLError(.badURL)
             }
-            let data = try await fetchData(url, timeout: requestTimeout)
+            let data = try await fetchData(url, timeout: requestTimeout, maximumBytes: MacAmpNetwork.maxPlaylistBytes)
             return parseCustomPlaylist(data, sourceURL: url)
         }
     }
 
-    private static func fetchData(_ url: URL, timeout: TimeInterval) async throws -> Data {
+    private static func fetchData(_ url: URL, timeout: TimeInterval, maximumBytes: Int) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await MacAmpNetwork.session.data(for: request)
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maximumBytes)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw URLError(.badServerResponse)
         }
