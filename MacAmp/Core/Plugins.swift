@@ -300,9 +300,12 @@ enum CacheStore {
         let (temp, response) = try await MacAmpNetwork.session.download(for: request)
         defer { try? FileManager.default.removeItem(at: temp) }
         try check(response, temp)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         try? FileManager.default.removeItem(at: file)
         try FileManager.default.moveItem(at: temp, to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         let (limit, active) = await MainActor.run { (PersistenceManager.shared.state.cacheLimitBytes, activeFile()) }
         trim(limit: limit, keeping: file, active: active)
         return file
@@ -322,7 +325,11 @@ enum CacheStore {
 /// hardware encoder) / AAC; text subtitles → mov_text. All audio tracks and subtitles come along.
 enum PluginConversion {
     static var cacheFolder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("MacAmp/Converted", isDirectory: true)
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MacAmp/Converted", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     /// Progress (0...1) of a running conversion, for the marquee and the video window

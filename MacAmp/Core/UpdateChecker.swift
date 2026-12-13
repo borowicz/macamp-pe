@@ -189,7 +189,7 @@ public enum UpdateChecker {
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { _ in
             do { try UpdateInstaller.start(update, replacing: app, relaunch: false) }
-            catch { NSLog("MacAmp update not installed: \(error.localizedDescription)") }
+            catch { NSLog("MacAmp update installation failed") }
         }
     }
 

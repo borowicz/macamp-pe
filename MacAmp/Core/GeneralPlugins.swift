@@ -32,14 +32,20 @@ final class GeneralPluginHost {
 
     /// Root folder for plug-in caches (`Caches/MacAmp/Plugins/<id>`), cleared by Clear cache
     nonisolated static var cacheRoot: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MacAmp/Plugins", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     nonisolated static func cacheFolder(for pluginID: String) -> URL {
         let cleaned = pluginID.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        let folder = (cleaned.isEmpty || cleaned == "." || cleaned == "..") ? "plugin" : cleaned
-        return cacheRoot.appendingPathComponent(folder, isDirectory: true)
+        let name = (cleaned.isEmpty || cleaned == "." || cleaned == "..") ? "plugin" : cleaned
+        let folder = cacheRoot.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     struct Track {
@@ -265,7 +271,6 @@ final class GeneralPluginHost {
         let process = GeneralPluginProcess(plugin: plugin,
             onLine: { [weak self] line, oversized in Task { @MainActor in self?.receive(line, oversized: oversized, from: plugin.id) } },
             onStderr: { [plugin, logger] text in
-                print("General plug-in \(plugin.title): \(text)")
                 logger.append("stderr: \(text)", for: plugin.id)
             },
             onExit: { [weak self] expected in Task { @MainActor in self?.exited(plugin.id, expected: expected) } })
@@ -288,7 +293,6 @@ final class GeneralPluginHost {
                 ask(plugin.id, about: file.path)
             }
         } catch {
-            print("General plug-in \(plugin.title): \(error.localizedDescription)")
             log.append("failed to start: \(error.localizedDescription)", for: plugin.id)
             processes[plugin.id] = nil
             exited(plugin.id, expected: false)
