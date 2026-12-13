@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Darwin
 
 /// Library ▸ Media Servers: UPnP AV / DLNA servers on the local network (NAS, MiniDLNA, Jellyfin, Plex...).
 /// Off until Preferences ▸ Media Library ▸ Media Servers turns it on: no tree node, no multicast, no requests.
