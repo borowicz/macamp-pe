@@ -32,7 +32,7 @@ public enum RadioProviders {
         if state.radioEnableSomaFM { list.append(.somafm) }
         if state.radioEnableIcecast { list.append(.icecast) }
         if !state.radioCustomURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { list.append(.custom) }
-        return list.isEmpty ? [.radiobrowser] : list
+        return list
     }
 
     public struct SyncSummary {

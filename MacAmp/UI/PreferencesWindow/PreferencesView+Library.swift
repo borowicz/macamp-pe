@@ -185,6 +185,7 @@ extension PreferencesView {
                         Win32TextField("e.g. russian, english", text: setting(\.radioPreferredLanguages))
                     }
                     note("Comma-separated; Internet Radio then lists only stations in these languages (empty: all). Icecast reports none: it's guessed from the station's name.")
+                    note("Uncheck every source and clear Custom URL to stop automatic catalog requests; cached stations remain local.")
                 }
             }
         }

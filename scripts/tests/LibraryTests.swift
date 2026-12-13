@@ -51,6 +51,13 @@ func libraryTests() {
         assertTrue(!state.libraryRememberSearch && state.libraryPlayWholePlaylist && !state.libraryPlayWholeQuery, "2.95 defaults (General)")
         assertTrue(state.libraryOnLightningBolt && state.libraryTVButtonOpensVideo, "Bolt and TV button open the Library")
         assertEqual(state.radioRefreshHours, 1, "Radio list refreshes hourly")
+        assertEqual(RadioProviders.enabledProviders(state: state), [.radiobrowser, .somafm], "Radio directory defaults to Radio Browser and SomaFM")
+        state.radioEnableRadioBrowser = false
+        state.radioEnableSomaFM = false
+        state.radioEnableIcecast = false
+        assertTrue(RadioProviders.enabledProviders(state: state).isEmpty, "Unchecking every provider disables automatic directory requests")
+        state.radioCustomURL = "https://example.com/stations.m3u"
+        assertEqual(RadioProviders.enabledProviders(state: state), [.custom], "A custom directory works without built-in providers")
         assertEqual(MainWindowView.lightningBolt, NSRect(x: 253, y: 91, width: 13, height: 15), "Lightning bolt hit area")
     }
 

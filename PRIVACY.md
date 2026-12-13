@@ -22,7 +22,7 @@ This statement concerns MacAmp itself. Websites opened in the Minibrowser, radio
 
 The Last.fm scrobble queue is retained in the local `session.json` until it is sent. Disconnecting removes the saved Last.fm session credential but leaves queued records on this Mac; Preferences ▸ Media Library ▸ Last.fm Scrobbler provides **Clear queue** to delete them explicitly. Reconnecting and enabling scrobbling can send an uncleared queue. Disabling scrobbling prevents uploads while disabled.
 
-The update check can be disabled in Preferences ▸ Setup. Radio catalog providers can be changed or avoided by not loading/refreshing Internet Radio. The global offline setting in Preferences ▸ Setup prevents MacAmp's network features that honor that setting.
+The update check can be disabled in Preferences ▸ Setup. Radio catalog requests stop when every source is unchecked and the Custom M3U/PLS URL is empty; already cached station rows remain local and may still be played on explicit user action. The refresh frequency can be set to Never (manual Refresh remains available). The global offline setting in Preferences ▸ Setup prevents MacAmp's network features that honor that setting.
 
 ## Plug-ins and data shared with them
 
