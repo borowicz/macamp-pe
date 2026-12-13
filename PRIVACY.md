@@ -1,0 +1,51 @@
+# Privacy and network data
+
+Last reviewed: 13 December 2026.
+
+## Telemetry and analytics
+
+The MacAmp application code contains no analytics SDK, advertising SDK, usage-telemetry beacon, or automatic crash-reporting service. The committed Swift package dependency is AppUpdater; its pinned source implements update-feed retrieval and signed update downloads, not analytics or crash reporting.
+
+MacAmp does not create a MacAmp account or send a stable installation identifier to an analytics service. The hardware UUID is read locally only to derive the encryption key used by `LocalSecret`; it is not included in the application's network requests.
+
+This statement concerns MacAmp itself. Websites opened in the Minibrowser, radio/media servers, and separately installed plug-ins are independent services or programs and have their own data handling.
+
+## Network requests made by MacAmp
+
+| Feature | When it connects | Data involved | Destination |
+|---|---|---|---|
+| Update check | Automatic checks are enabled by default and run when due (normally no more than once per 24 hours); a manual check is also available. | A request for the update manifest and ordinary connection metadata such as source IP and HTTP headers. The updater does not attach playlists, track history, or a MacAmp account. | The configured HTTPS update feed on GitHub; the legacy release lookup uses the GitHub API. |
+| Radio directory | When the Internet Radio library is populated or refreshed. Radio Browser is the fallback provider if no provider is selected. | Directory request parameters and the `MacAmp/<version>` User-Agent. Radio Browser search/filtering is performed against the locally cached catalog; the local search phrase is not sent as an API search. | Radio Browser, SomaFM, Xiph/Icecast, or the custom URL configured by the user. |
+| Audio/video playback | When a user plays a remote stream or media-server item. | The requested resource URL and normal protocol headers; the remote server sees the client's network address. Subsonic requests include the account name and salted token in URL query parameters. | The selected radio station, Subsonic server, NAS, or other media host. |
+| Minibrowser | When the user opens a web page. | Normal WebKit requests to the visited website. The Minibrowser uses a non-persistent website data store, so its cookies and browsing data are not retained between runs. | The websites the user visits. |
+| Last.fm Scrobbler | Only after the user connects a Last.fm account **and** enables scrobbling. It is off by default. | Artist, track title and duration are sent as Now Playing information; after the play threshold, a scrobble also includes the track start timestamp. Radio streams, untagged tracks and tracks of 30 seconds or less are skipped. | Last.fm. |
+
+The Last.fm scrobble queue is retained in the local `session.json` until it is sent. Disconnecting removes the saved Last.fm session credential but does not currently erase already queued scrobbles; if the user later reconnects and enables scrobbling, the queue can be sent then. Disabling scrobbling prevents uploads while disabled.
+
+The update check can be disabled in Preferences ▸ Setup. Radio catalog providers can be changed or avoided by not loading/refreshing Internet Radio. The global offline setting in Preferences ▸ Setup prevents MacAmp's network features that honor that setting.
+
+## Plug-ins and data shared with them
+
+Executable plug-ins are separate processes, but they run as the current user without a sandbox. Newly installed General Purpose plug-ins are disabled until the user enables them.
+
+A running General Purpose plug-in receives local player events, including current-track metadata and the track URL (a local path for local files), as well as playback state, seek, volume, options, balance and equalizer changes. The full playlist is sent only to plug-ins that require the `playlist.read` capability. These events are delivered to the plug-in over local standard input; MacAmp does not automatically upload them to a server.
+
+**Important:** `MacAmpPluginNetwork` is a manifest declaration shown during installation and in About, not an operating-system permission. A plug-in that declares no network use can still open network connections. MacAmp cannot enforce network isolation while plug-ins run unsandboxed. Install only plug-ins from sources you trust.
+
+Examples in this repository:
+- The optional Lyrics plug-in sends the current artist, title and duration to LRCLIB when it needs to look up lyrics and the result is not already cached. It does not make that lookup while the app is in offline mode.
+- The optional Remote plug-in starts an HTTP server for devices on the local network; it shares selected player information only with clients that can access the configured link/access code. Tailscale access is optional.
+- The optional Radio Recorder plug-in opens a second connection to the currently playing radio station and saves the stream locally.
+
+Plug-ins may have other network behavior. Their code, publisher and permissions must be reviewed independently of MacAmp's core.
+
+## Data stored on this Mac
+
+- `~/Library/Application Support/MacAmp/session.json` stores application state, including the Last.fm username and any queued scrobbles. The scrobble queue is not encrypted in this JSON file.
+- `playlist.json` stores the saved playlist, including local file URLs and track metadata.
+- The Last.fm session credential and Subsonic password are stored in `UserDefaults` encrypted with AES-GCM using a key derived from this Mac's hardware UUID. This is not the macOS Keychain and does not protect the values from other software running as the same user.
+- Plug-in diagnostics are written locally under `~/Library/Logs/MacAmp/Plug-ins/`. MacAmp does not upload these logs or system crash reports.
+
+## Scope
+
+This document describes behavior found in the MacAmp source and its pinned dependency at the review date. It does not describe data collection by Apple, GitHub, Last.fm, Radio Browser, LRCLIB, visited websites, radio/media hosts, or third-party plug-ins; those operators apply their own logging and privacy policies.

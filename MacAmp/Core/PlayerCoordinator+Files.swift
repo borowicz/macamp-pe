@@ -253,7 +253,9 @@ extension PlayerCoordinator {
                 : "\nFor CD ripping and Disk Writer: " + DiskWriterFormat.allCases.filter { plugin.encoders.contains($0.fileExtension) }.map(\.title).joined(separator: ", ") + "."
             message = "Install \(Self.manifestText(plugin.title))?\n\nIt adds: \(formats).\(ripping)\n\nMacAmp will run the plug-in's programs to convert these files for playback. \(Self.installPluginTrustNote)"
         case .general(let plugin):
-            let network = plugin.usesNetwork ? " It says it uses the internet." : " It says it doesn't use the internet."
+            let network = plugin.usesNetwork
+                ? " Its manifest declares internet access; this declaration is not enforced by macOS."
+                : " Its manifest declares no internet access, but MacAmp cannot prevent it from using the network."
             let compat = plugin.incompatibilityReason.map { "\n\nNeeds a newer MacAmp: \(Self.manifestText($0))." } ?? ""
             let after = PluginManager.keepsEnabledOnUpdate(plugin) ? "The plug-in stays enabled and restarts." : "The plug-in is disabled after installation."
             let sound = plugin.kind == .dsp ? " It reads and changes the sound you play (Preferences ▸ Plug-ins ▸ DSP/Effect)." : ""

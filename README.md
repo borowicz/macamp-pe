@@ -7,7 +7,7 @@ the same windows, skins, menus, Preferences, dialogs and hotkeys as Winamp 2.95,
 (paused ≈ 0.01%, playing with the visualizer ≈ 2–3% on an M1). Modern things live under the hood.
 
 **Download:** [latest release](https://github.com/alexrel/macamp/releases/latest) (DMG, Apple Silicon and Intel,
-macOS 14 Sonoma or later).
+macOS 14 Sonoma or later). · [Privacy and network data](PRIVACY.md)
 
 <p align="center"><img src=".github/readme/skins.webp" width="820" alt="MacAmp main window, equalizer and playlist docked together, fanned out in different classic skins"></p>
 

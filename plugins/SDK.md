@@ -90,7 +90,7 @@ These bundles do not execute code:
 |---|---|---|---|
 | `MacAmpPluginTool` | string | Yes | Non-empty executable filename inside `Contents/MacOS/`; must not contain `/` |
 | `MacAmpPluginAPI` | integer | Yes | `1` (values `< 1` or non-integers reject the bundle; higher values install as incompatible: `needs a newer MacAmp: API N`). The number changes only for an incompatible contract; new features arrive as capabilities |
-| `MacAmpPluginNetwork` | boolean | No | Defaults to `false`; must be a strict boolean if present; shown during installation and in About |
+| `MacAmpPluginNetwork` | boolean | No | Defaults to `false`; must be a strict boolean if present; shown during installation and in About. **Informational only:** plug-ins run unsandboxed, so MacAmp cannot enforce network isolation regardless of this value. |
 | `MacAmpPluginRequires` | array of strings | No | Non-empty capability names required to run; non-array or empty strings reject the bundle; unknown/unsupported names mark the plug-in incompatible (`needs a newer MacAmp: …`) |
 | `MacAmpPluginSettings` | array of dicts | No | Setting descriptors drawn in Configure (see **Settings and Configure**) |
 
