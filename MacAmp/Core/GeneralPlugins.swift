@@ -421,7 +421,7 @@ final class GeneralPluginHost {
         case "gain":
             if let error = receiveGain(command, from: id) { return fail(error.code, error.message) }
         case "get":
-            if let plugin, let track = trackEvent(for: plugin) { processes[id]?.send(track) }
+            if let track = trackEvent(for: plugin) { processes[id]?.send(track) }
             playerEvents().forEach { processes[id]?.send($0) }
             sendPlaylist(to: id)
         case "setting":
@@ -566,7 +566,7 @@ final class GeneralPluginHost {
                                      "index": track.index, "stream": track.stream]
         if track.url.isFileURL, allowsFilePaths {
             fields["url"] = track.url.path
-        } else if !track.url.isFileURL, allowsSourceURL {
+        } else if MacAmpNetwork.isWeb(track.url), allowsSourceURL {
             fields["url"] = track.url.absoluteString
         }
         if let album = track.album, !album.isEmpty { fields["album"] = album }

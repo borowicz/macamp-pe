@@ -1604,7 +1604,7 @@ func pluginTests() {
     }
 
     testGroup("Plug-in API 2: capability-scoped source locations") {
-        let logRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/api2-log-\\(UUID().uuidString)", isDirectory: true)
+        let logRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/api2-log-\(UUID().uuidString)", isDirectory: true)
         let host = GeneralPluginHost(actions: .init(
             offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
             play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
