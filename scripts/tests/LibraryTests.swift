@@ -330,8 +330,10 @@ func libraryTests() {
     }
 
     testGroup("Media servers (UPnP / DLNA): SSDP, description, Browse, upnp:// tracks") {
-        assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://192.168.1.10:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
-                    URL(string: "http://192.168.1.10:8200/rootDesc.xml"), "SSDP answer: LOCATION in any case")
+        assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://127.0.0.1:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
+                    URL(string: "http://127.0.0.1:8200/rootDesc.xml"), "SSDP answer: local LOCATION accepted")
+        assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nLocation: https://8.8.8.8/rootDesc.xml\r\n\r\n") == nil,
+                   "A public LOCATION cannot redirect discovery to the Internet")
         assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nST: x\r\n\r\n") == nil, "No LOCATION: ignored")
         assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nLOCATION: file:///etc/hosts\r\n\r\n") == nil, "LOCATION of a file on this Mac: ignored")
         assertTrue(!UPnP.multicastInterfaces().isEmpty && !UPnP.multicastInterfaces().contains { $0.s_addr == inet_addr("127.0.0.1") },
