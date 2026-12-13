@@ -35,6 +35,8 @@ public enum RemoteReadError: LocalizedError, Equatable {
 /// fetched ahead of it, a dropped request is retried, and the oldest blocks are dropped past a few megabytes.
 final class RemoteByteSource {
     static let blockSize: Int64 = 256 << 10
+    /// Do not trust a remote server to advertise an effectively unbounded media file.
+    static let maxFileSize: Int64 = 1 << 40
     /// Blocks fetched ahead of the last read (2 MB): seconds of FLAC, a minute of MP3
     static let readAhead: Int64 = 8
     /// At most this many read-ahead requests at once, so a small NAS isn't flooded
@@ -248,7 +250,7 @@ final class RemoteByteSource {
         let rangeAndTotal = String(parts[1]).split(separator: "/", omittingEmptySubsequences: false)
         guard rangeAndTotal.count == 2,
               let total = Int64(rangeAndTotal[1].trimmingCharacters(in: .whitespaces)),
-              total > 0 else { return nil }
+              total > 0, total <= maxFileSize else { return nil }
         let bounds = rangeAndTotal[0].split(separator: "-", omittingEmptySubsequences: false)
         guard bounds.count == 2,
               let start = Int64(bounds[0].trimmingCharacters(in: .whitespaces)),

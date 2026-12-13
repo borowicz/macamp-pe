@@ -823,6 +823,7 @@ func audioTests() {
         let range = RemoteByteSource.parseContentRange("bytes 0-262143/7056044")
         assertTrue(range?.start == 0 && range?.end == 262143 && range?.total == 7056044, "Content-Range parser accepts a valid byte range")
         assertTrue(RemoteByteSource.parseContentRange("bytes 262144-524287/7056044")?.start == 262144, "Content-Range parser preserves subsequent block offsets")
+        assertTrue(RemoteByteSource.parseContentRange("bytes 0-1/\(RemoteByteSource.maxFileSize + 1)") == nil, "Implausibly large remote file sizes are rejected")
         for invalid in [nil, "items 0-10/100", "bytes */100", "bytes 10-0/100", "bytes 0-100/100", "bytes 0-1/*", "bytes 0-1/0"] {
             assertTrue(RemoteByteSource.parseContentRange(invalid) == nil, "Malformed Content-Range rejected: \(invalid ?? "nil")")
         }

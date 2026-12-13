@@ -44,6 +44,10 @@ public enum MacAmpNetwork {
     static func data(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse) {
         guard maximumBytes >= 0 else { throw URLError(.badURL) }
         let (bytes, response) = try await session.bytes(for: request)
+        if response.expectedContentLength > Int64(maximumBytes) {
+            bytes.task.cancel()
+            throw URLError(.dataLengthExceedsMaximum)
+        }
         let chunkSize = 16 << 10
         var chunk: [UInt8] = []
         chunk.reserveCapacity(chunkSize)
