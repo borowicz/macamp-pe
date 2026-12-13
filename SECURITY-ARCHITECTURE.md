@@ -28,8 +28,9 @@ The current architecture has several features that need a deliberate file- and p
 1. **User media access:** the player can open files and directories selected by the user, scan media-library folders, edit tags and write recordings or converted files. A sandboxed build needs explicit user-selected access and security-scoped bookmarks for folders and files that remain available across launches.
 2. **Application bundle changes:** the document-icon workflow modifies and locally re-signs the installed app bundle. That conflicts with a normal sandboxed application model and needs replacement or removal before enabling the sandbox.
 3. **Executable plugins and converters:** the current `Process` model has no per-plugin entitlement boundary. Turning on App Sandbox for the parent would not create separate least-privilege policies for each plugin. Plugins need a brokered interface and separately signed helper/XPC services with narrow entitlements.
-4. **Networking:** radio and media playback need outgoing connections; UPnP/DLNA discovery needs local-network access; the optional Remote plugin needs an inbound listener. Those capabilities should be assigned to only the components that need them, not granted to every plugin.
-5. **Signing and release:** stable Developer ID signing, hardened runtime, notarization and update-signature validation need to be established before changing the distribution model.
+4. **Networking:** radio, lyrics, update checks and media playback need outgoing connections (`com.apple.security.network.client`). The optional Remote service needs an inbound listener (`com.apple.security.network.server`). UPnP/DLNA discovery uses UDP multicast; Apple documents that UDP send and receive are controlled separately, so a discovery component may need both network entitlements. Keep these grants in separate helpers rather than granting them to every plug-in. The current `Info.plist` already contains `NSLocalNetworkUsageDescription`, describing UPnP/DLNA discovery and optional plug-in web remote access.
+5. **File write access:** the current entitlements include `com.apple.security.files.user-selected.read-only`, which is not sufficient for the existing tag-editing, recording and ripping workflows if App Sandbox is enabled. The sandboxed design needs scoped read/write grants only for user-selected destinations that actually require them; read-only playback and media scanning should remain read-only wherever possible.
+6. **Signing and release:** stable Developer ID signing, hardened runtime, notarization and update-signature validation need to be established before changing the distribution model.
 
 Do not enable `com.apple.security.app-sandbox` alone on the existing target: it would break valid file and plugin workflows without creating a meaningful per-plugin security boundary.
 
@@ -47,7 +48,7 @@ Move media-library folder access to user-selected folder grants and security-sco
 
 Replace general-purpose direct child-process access with an XPC or launchd-managed helper design. The main app should expose a small, typed IPC contract: player metadata, bounded playback commands, optional file access through explicit grants, and optional network operations. A helper should receive no filesystem or network entitlement by default.
 
-Give separate helpers only the privileges they need. For example, Lyrics may need a narrowly scoped outgoing lookup and file access to the selected track; Radio Recorder needs an outgoing stream connection and a user-selected output folder; Remote needs inbound local-network access but should not receive media-file paths. Converters should process only the file the user selected for conversion, not gain general access to the user's library.
+Give separate helpers only the privileges they need. For example, Lyrics may need a narrowly scoped outgoing lookup and read access to the selected track; Radio Recorder needs an outgoing stream connection and write access to one user-selected output folder; Remote needs inbound local-network access but should not receive media-file paths or general file access. Converters should process only the file the user selected for conversion, not gain general access to the user's library. Use `com.apple.security.network.client` for outgoing connections and `com.apple.security.network.server` for inbound listeners; UDP multicast discovery needs both send and receive rights.
 
 ### Phase 4 — App Sandbox rollout
 
@@ -63,3 +64,7 @@ This repository review covers MacAmp's source and its pinned dependency. It does
 - [Configuring the macOS App Sandbox](https://developer.apple.com/documentation/security/configuring-the-macos-app-sandbox)
 - [Accessing files from the macOS App Sandbox](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)
 - [XPC](https://developer.apple.com/documentation/xpc)
+- [Local network privacy (TN3179)](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+- [NSLocalNetworkUsageDescription](https://developer.apple.com/documentation/bundleresources/information-property-list/nslocalnetworkusagedescription)
+- [Outgoing network entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.client)
+- [Incoming network entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server)
