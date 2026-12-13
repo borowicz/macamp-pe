@@ -552,7 +552,7 @@ final class GeneralPluginHost {
         for (id, process) in processes { process.send(event(id)) }
     }
 
-    private func helloEvent(for plugin: PluginManager.General) -> [String: Any] {
+    func helloEvent(for plugin: PluginManager.General) -> [String: Any] {
         var event: [String: Any] = ["event": "hello", "api": plugin.api, "version": AppConstants.App.version,
                                     "offline": actions.offline(), "settings": jsonSettings(settings(for: plugin)),
                                     "supports": PluginCapability.supportedNames(for: plugin.kind)]

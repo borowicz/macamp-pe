@@ -1486,7 +1486,7 @@ func pluginTests() {
             assertEqual(entry["status"] as? String, expected.status.rawValue, "capability \(expected.name) status matches")
             let kinds = Set((entry["kinds"] as? [String] ?? []).compactMap(PluginKind.init(rawValue:)))
             assertEqual(kinds, expected.kinds, "capability \(expected.name) kinds match")
-            assertTrue(entry["minAPI"] == nil, "capability \(expected.name) has no minAPI: one API")
+            assertTrue(entry["minAPI"] == nil, "capability \(expected.name) has no separate minAPI field")
         }
 
         // 3. Stable commands, reserved commands, stable events, windowContents, errorCodes
@@ -1636,6 +1636,25 @@ func pluginTests() {
         assertEqual(streamAccess["url"] as? String, remoteURL.absoluteString, "track.stream-url grants the remote source URL")
         assertTrue(host.trackFields(local, api: 2, requires: ["track.stream-url"])["url"] == nil,
                    "track.stream-url alone does not grant local paths")
+        let internalURL = URL(string: "subsonic://song/42.flac")!
+        let internalTrack = GeneralPluginHost.Track(url: internalURL, title: "Server track", artist: "Artist",
+                                                     album: nil, duration: 100, index: 3, stream: false)
+        assertTrue(host.trackFields(internalTrack, api: 2, requires: ["track.stream-url"])["url"] == nil,
+                   "HTTP(S)-only source URL access does not reveal internal media-server identifiers")
+
+        let api2Plugin = PluginManager.General(bundle: logRoot, id: "api2-no-cache", title: "API 2", version: "1",
+                                               tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                               settings: [], requires: [])
+        let api2WithCache = PluginManager.General(bundle: logRoot, id: "api2-cache", title: "API 2 cache", version: "1",
+                                                  tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                                  settings: [], requires: ["cache"])
+        let api1Plugin = PluginManager.General(bundle: logRoot, id: "api1-legacy", title: "API 1", version: "1",
+                                               tool: URL(fileURLWithPath: "/bin/true"), api: 1, usesNetwork: false,
+                                               settings: [], requires: [])
+        assertTrue(host.helloEvent(for: api2Plugin)["cache"] == nil, "API 2 omits the cache path unless requested")
+        assertEqual(host.helloEvent(for: api2WithCache)["cache"] as? String,
+                    GeneralPluginHost.cacheFolder(for: api2WithCache.id).path, "API 2 cache capability grants its private cache path")
+        assertTrue(host.helloEvent(for: api1Plugin)["cache"] != nil, "API 1 keeps the legacy hello cache field")
     }
 
     testGroup("General Purpose log 4.5c: stderr, error, rotation and Show Log") {
