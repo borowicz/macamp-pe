@@ -49,7 +49,7 @@ extension PreferencesView {
                 let network = plugin.usesNetwork ? "Yes" : "No"
                 let requiresLine = plugin.requires.isEmpty ? "" : "\nRequires: \(plugin.requires.joined(separator: ", "))"
                 let compatLine = plugin.incompatibilityReason.map { "\nNeeds a newer MacAmp: \($0)" } ?? ""
-                return (plugin.title, "Version: \(version)\nNetwork access: \(network)\(requiresLine)\(compatLine)\n\nPackage: \(plugin.bundle.path)")
+                return (plugin.title, "Version: \(version)\nManifest declares network access: \(network) (not enforced)\(requiresLine)\(compatLine)\n\nPackage: \(plugin.bundle.path)")
             default: return nil
             }
         }
