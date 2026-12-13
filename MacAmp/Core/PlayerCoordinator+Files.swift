@@ -261,7 +261,7 @@ extension PlayerCoordinator {
             let sound = plugin.kind == .dsp ? " It reads and changes the sound you play (Preferences ▸ Plug-ins ▸ DSP/Effect)." : ""
             let sourceAccess = plugin.api < 2
                 ? " This legacy API 1 plug-in receives full local file paths and HTTP(S) source URLs in track and playlist events."
-                : " API 2 shares local paths only with track.file / track.gain requirements and HTTP(S) source URLs only with track.stream-url."
+                : " API 2 sends current-track metadata only with track.metadata; local paths additionally require track.file / track.gain and HTTP(S) source URLs require track.stream-url."
             message = "Install \(Self.manifestText(plugin.title))?\n\nMacAmp will run the plug-in's program when you enable it.\(sound)\(network)\(sourceAccess) \(Self.installPluginTrustNote) \(after)\(compat)"
         }
         guard Win32Dialog.confirm(title: Self.installPluginTitle,

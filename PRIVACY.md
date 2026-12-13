@@ -31,7 +31,7 @@ Executable plug-ins are separate processes, but they run as the current user wit
 A running General Purpose plug-in receives track metadata and playback state, seek, volume, options, balance and equalizer changes over local standard input. MacAmp does not automatically upload these events to a server.
 
 - **API 1 (legacy):** track and playlist events include absolute local paths and full source URLs for compatibility.
-- **API 2:** track metadata is sent by default without source locations. A plug-in must declare `track.file` to receive local file paths, and `track.stream-url` to receive HTTP(S) source URLs. The internal `subsonic://` and `upnp://` identifiers are not sent by API 2.
+- **API 2:** the current-track event is sent only to plugins declaring `track.metadata`; local paths and HTTP(S) URLs additionally require `track.file` and `track.stream-url`. The internal `subsonic://` and `upnp://` identifiers are not sent by API 2.
 - `playlist.read` grants playlist metadata, not source locations by itself. A plugin that also needs file paths or HTTP(S) URLs must declare the corresponding capability.
 - `cache` grants the per-plugin cache directory path in `hello.cache`; API 2 omits it otherwise.
 - `track.gain` sends the local file path in its dedicated `prepare` event so the plug-in can read tags or measure audio.
