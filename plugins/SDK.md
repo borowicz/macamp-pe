@@ -398,7 +398,7 @@ MacAmp Graphite player skin draws its own title bars with, so the plug-in window
 ### `hello` (always first)
 
 ```json
-{"event":"hello","api":2,"version":"0.17","offline":false,"settings":{"greeting":"Hello"},"supports":["player","settings","settings.number","cache","track.file","track.stream-url","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
+{"event":"hello","api":2,"version":"0.17","offline":false,"settings":{"greeting":"Hello"},"supports":["player","track.metadata","settings","settings.number","cache","track.file","track.stream-url","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
 ```
 
 - `api` (int): echoes the plug-in's declared `MacAmpPluginAPI`.
