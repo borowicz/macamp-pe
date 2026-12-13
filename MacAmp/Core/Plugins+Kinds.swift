@@ -29,7 +29,7 @@ extension PluginManager {
         static let bundleIdentifierKey = "CFBundleIdentifier"
         static let bundleVersionKey = "CFBundleShortVersionString"
         /// One API for now: new features arrive as named capabilities (`hello.supports`), not as API numbers
-        static let supportedGeneralAPI = 1...1
+        static let supportedGeneralAPI = 1...2
     }
 
     struct GeneralSetting: Equatable {

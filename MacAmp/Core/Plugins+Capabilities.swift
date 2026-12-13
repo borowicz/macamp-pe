@@ -45,6 +45,8 @@ struct PluginCapability: Equatable {
               commands: [], events: []),
         .init(name: "track.file", status: .stable, kinds: [.general, .dsp],
               commands: [], events: []),
+        .init(name: "track.stream-url", status: .stable, kinds: [.general, .dsp],
+              commands: [], events: []),
         .init(name: "errors", status: .stable, kinds: [.general, .dsp],
               commands: [], events: ["error"]),
         .init(name: "window", status: .stable, kinds: [.general, .dsp],

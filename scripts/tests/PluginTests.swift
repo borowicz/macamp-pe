@@ -1603,6 +1603,41 @@ func pluginTests() {
         assertTrue(forbiddenRefs.allSatisfy { !readme.contains($0) }, "README.md has no references to core source or scripts/")
     }
 
+    testGroup("Plug-in API 2: capability-scoped source locations") {
+        let logRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/api2-log-\\(UUID().uuidString)", isDirectory: true)
+        let host = GeneralPluginHost(actions: .init(
+            offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
+            play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
+            stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }),
+            log: GeneralPluginLog(root: logRoot))
+        let localURL = URL(fileURLWithPath: "/Users/example/Music/Private/Track.flac")
+        let local = GeneralPluginHost.Track(url: localURL, title: "Track", artist: "Artist", album: "Album",
+                                            duration: 180, index: 1, stream: false, file: localURL)
+        let remoteURL = URL(string: "https://radio.example/private-token/stream?key=secret")!
+        let remote = GeneralPluginHost.Track(url: remoteURL, title: "Radio", artist: "", album: nil,
+                                             duration: 0, index: 2, stream: true)
+
+        let legacy = host.trackFields(local, api: 1, requires: [])
+        assertEqual(legacy["url"] as? String, localURL.path, "API 1 keeps legacy local URL compatibility")
+        assertEqual(legacy["file"] as? String, localURL.path, "API 1 keeps legacy file field compatibility")
+        assertEqual(host.trackFields(remote, api: 1, requires: [])["url"] as? String,
+                    remoteURL.absoluteString, "API 1 keeps legacy stream URL compatibility")
+
+        let privateLocal = host.trackFields(local, api: 2, requires: [])
+        assertTrue(privateLocal["url"] == nil && privateLocal["file"] == nil,
+                   "API 2 without track.file exposes no local paths")
+        let fileAccess = host.trackFields(local, api: 2, requires: ["track.file"])
+        assertEqual(fileAccess["url"] as? String, localURL.path, "track.file grants the local source path")
+        assertEqual(fileAccess["file"] as? String, localURL.path, "track.file grants the local file field")
+        assertTrue(host.trackFields(remote, api: 2, requires: ["track.file"])["url"] == nil,
+                   "track.file alone does not grant remote URLs")
+
+        let streamAccess = host.trackFields(remote, api: 2, requires: ["track.stream-url"])
+        assertEqual(streamAccess["url"] as? String, remoteURL.absoluteString, "track.stream-url grants the remote source URL")
+        assertTrue(host.trackFields(local, api: 2, requires: ["track.stream-url"])["url"] == nil,
+                   "track.stream-url alone does not grant local paths")
+    }
+
     testGroup("General Purpose log 4.5c: stderr, error, rotation and Show Log") {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/general-log-\(UUID().uuidString)", isDirectory: true)
         let logRoot = root.appendingPathComponent("Logs", isDirectory: true)
