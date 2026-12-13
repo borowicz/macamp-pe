@@ -15,14 +15,15 @@ This statement concerns MacAmp itself. Websites opened in the Minibrowser, radio
 | Feature | When it connects | Data involved | Destination |
 |---|---|---|---|
 | Update check | Automatic checks are enabled by default and run when due (normally no more than once per 24 hours); a manual check is also available. | A request for the update manifest and ordinary connection metadata such as source IP and HTTP headers. The updater does not attach playlists, track history, or a MacAmp account. | The configured HTTPS update feed on GitHub; the legacy release lookup uses the GitHub API. |
-| Radio directory | When the Internet Radio library is populated or refreshed. Radio Browser is the fallback provider if no provider is selected. | Directory request parameters and the `MacAmp/<version>` User-Agent. Radio Browser search/filtering is performed against the locally cached catalog; the local search phrase is not sent as an API search. | Radio Browser, SomaFM, Xiph/Icecast, or the custom URL configured by the user. |
+| Radio directory | When the Internet Radio library is populated or refreshed, and only while at least one source is selected. No source selected means no directory request. | Directory request parameters and the `MacAmp/<version>` User-Agent. Radio Browser search/filtering is performed against the locally cached catalog; the local search phrase is not sent as an API search. | Radio Browser, SomaFM, Xiph/Icecast, or the custom URL configured by the user. |
+| UPnP / DLNA discovery | Only when **Find media servers on the local network** is enabled in Preferences ▸ Media Library. It is off by default. | Generic SSDP `M-SEARCH` multicast discovery on active multicast-capable interfaces; after a response, MacAmp may fetch the device description URL supplied by that device. The discovery request does not include the playlist, track history or user account. | Local network multicast (`239.255.255.250:1900`) and the responding NAS/media-server addresses. |
 | Audio/video playback | When a user plays a remote stream or media-server item. | The requested resource URL and normal protocol headers; the remote server sees the client's network address. Subsonic requests include the account name and salted token in URL query parameters. | The selected radio station, Subsonic server, NAS, or other media host. |
 | Minibrowser | When the user opens a web page. | Normal WebKit requests to the visited website. The Minibrowser uses a non-persistent website data store, so its cookies and browsing data are not retained between runs. | The websites the user visits. |
 | Last.fm Scrobbler | Only after the user connects a Last.fm account **and** enables scrobbling. It is off by default. | Artist, track title and duration are sent as Now Playing information; after the play threshold, a scrobble also includes the track start timestamp. Radio streams, untagged tracks and tracks of 30 seconds or less are skipped. | Last.fm. |
 
 The Last.fm scrobble queue is retained in the local `session.json` until it is sent. Disconnecting removes the saved Last.fm session credential but leaves queued records on this Mac; Preferences ▸ Media Library ▸ Last.fm Scrobbler provides **Clear queue** to delete them explicitly. Reconnecting and enabling scrobbling can send an uncleared queue. Disabling scrobbling prevents uploads while disabled.
 
-The update check can be disabled in Preferences ▸ Setup. Radio catalog requests stop when every source is unchecked and the Custom M3U/PLS URL is empty; already cached station rows remain local and may still be played on explicit user action. The refresh frequency can be set to Never (manual Refresh remains available). The global offline setting in Preferences ▸ Setup prevents MacAmp's network features that honor that setting.
+The update check can be disabled in Preferences ▸ Setup. Radio catalog requests stop when every source is unchecked and the Custom M3U/PLS URL is empty; already cached station rows remain local and may still be played on explicit user action. The refresh frequency can be set to Never (manual Refresh remains available). UPnP discovery remains silent unless explicitly enabled. The global offline setting in Preferences ▸ Setup prevents MacAmp's network features that honor that setting.
 
 ## Plug-ins and data shared with them
 
@@ -49,8 +50,8 @@ Plug-ins may have other network behavior. Their code, publisher and permissions 
 
 ## Data stored on this Mac
 
-- `~/Library/Application Support/MacAmp/session.json` stores application state, including the Last.fm username and any queued scrobbles. The scrobble queue is not encrypted in this JSON file.
-- `playlist.json` stores the saved playlist, including local file URLs and track metadata.
+- `~/Library/Application Support/MacAmp/session.json` stores application state, including the Last.fm username, queued scrobbles and General Purpose plugin settings. The Last.fm queue and plugin settings are not encrypted in this JSON file. The optional Remote plugin's access code and generated device link are stored in those settings in plaintext; the file is owner-only (0600) inside an owner-only Application Support directory (0700).
+- `playlist.json` stores the saved playlist, including local file URLs and track metadata; it is owner-only (0600).
 - The Last.fm session credential and Subsonic password are stored in `UserDefaults` encrypted with AES-GCM using a key derived from this Mac's hardware UUID. This is not the macOS Keychain and does not protect the values from other software running as the same user.
 - Plug-in diagnostics are written locally under `~/Library/Logs/MacAmp/Plug-ins/` with owner-only directory and file permissions. MacAmp does not upload these logs or automatically forward crash reports.
 
