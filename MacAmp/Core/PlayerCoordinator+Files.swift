@@ -259,7 +259,10 @@ extension PlayerCoordinator {
             let compat = plugin.incompatibilityReason.map { "\n\nNeeds a newer MacAmp: \(Self.manifestText($0))." } ?? ""
             let after = PluginManager.keepsEnabledOnUpdate(plugin) ? "The plug-in stays enabled and restarts." : "The plug-in is disabled after installation."
             let sound = plugin.kind == .dsp ? " It reads and changes the sound you play (Preferences ▸ Plug-ins ▸ DSP/Effect)." : ""
-            message = "Install \(Self.manifestText(plugin.title))?\n\nMacAmp will run the plug-in's program when you enable it.\(sound)\(network) \(Self.installPluginTrustNote) \(after)\(compat)"
+            let sourceAccess = plugin.api < 2
+                ? " This legacy API 1 plug-in receives full local file paths and HTTP(S) source URLs in track and playlist events."
+                : " API 2 shares local paths only with track.file / track.gain requirements and HTTP(S) source URLs only with track.stream-url."
+            message = "Install \(Self.manifestText(plugin.title))?\n\nMacAmp will run the plug-in's program when you enable it.\(sound)\(network)\(sourceAccess) \(Self.installPluginTrustNote) \(after)\(compat)"
         }
         guard Win32Dialog.confirm(title: Self.installPluginTitle,
                                   message: message,

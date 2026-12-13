@@ -3,7 +3,7 @@
   "macAmpVersion": "0.13",
   "supportedGeneralAPI": {
     "min": 1,
-    "max": 1
+    "max": 2
   },
   "manifest": {
     "common": {
@@ -15,15 +15,15 @@
     "kinds": {
       "general": {
         "MacAmpPluginTool": { "type": "string", "required": true, "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'" },
-        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer MacAmp'" },
-        "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Whether the process accesses the network; shown during install and in About" },
+        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "API 1 preserves legacy full source locations; API 2 shares local paths and HTTP(S) source URLs only with the matching declared capabilities; higher values install as 'needs a newer MacAmp'" },
+        "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Informational declaration shown during install and in About; not enforced because plug-ins run unsandboxed" },
         "MacAmpPluginRequires": { "type": "array<string>", "required": false, "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible" },
         "MacAmpPluginSettings": { "type": "array<object>", "required": false, "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique" }
       },
       "dsp": {
         "MacAmpPluginTool": { "type": "string", "required": true, "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'" },
-        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer MacAmp'" },
-        "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Whether the process accesses the network; shown during install and in About" },
+        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "API 1 preserves legacy full source locations; API 2 shares local paths and HTTP(S) source URLs only with the matching declared capabilities; higher values install as 'needs a newer MacAmp'" },
+        "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Informational declaration shown during install and in About; not enforced because plug-ins run unsandboxed" },
         "MacAmpPluginRequires": { "type": "array<string>", "required": false, "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible" },
         "MacAmpPluginSettings": { "type": "array<object>", "required": false, "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique" }
       },
@@ -77,6 +77,7 @@
     { "name": "settings.number", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "cache", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "track.file", "status": "stable", "kinds": ["general", "dsp"] },
+    { "name": "track.stream-url", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "errors", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "window", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "window.lines", "status": "stable", "kinds": ["general", "dsp"] },
@@ -164,7 +165,7 @@
     "track": {
       "capability": "player",
       "fields": {
-        "url": { "type": "string", "required": true },
+        "url": { "type": "string", "required": false, "rule": "API 1 always includes the full path or source URL. API 2 includes a local path only with track.file and an HTTP(S) source URL only with track.stream-url; otherwise the field is absent." },
         "title": { "type": "string", "required": true },
         "artist": { "type": "string", "required": true },
         "album": { "type": "string", "required": false },
@@ -242,7 +243,7 @@
       "capability": "playlist.read",
       "rule": "Sent only to plug-ins that list playlist.read in MacAmpPluginRequires: when they start, on get, and once changes to the playlist settle (playlistDelaySeconds after the first of a burst)",
       "fields": {
-        "tracks": { "type": "array<object>", "required": true, "rule": "Every entry in playlist order, each with the fields of the track event (url, title, artist, duration, index from 1, stream, file)" }
+        "tracks": { "type": "array<object>", "required": true, "rule": "Every entry in playlist order, each with track metadata. API 1 includes full source locations; API 2 includes local paths only with track.file and HTTP(S) source URLs only with track.stream-url." }
       }
     },
     "options": {
