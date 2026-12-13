@@ -726,8 +726,8 @@ func pluginTests() {
         let parsed = PluginManager.readGeneral(bundle)
         assertTrue(parsed?.api == 1 && parsed?.version == "1.0" && parsed?.settings.count == 3, "General package and settings read")
         assertEqual(parsed?.settings.map(\.kind), [.choice, .text, .checkbox], "Setting types kept")
-        let futureAPI = (try? makeBundle(name: "Future", script: script, api: 2)).flatMap(PluginManager.readGeneral)
-        assertTrue(futureAPI != nil && futureAPI?.isCompatible == false && futureAPI?.incompatibilityReason == "API 2",
+        let futureAPI = (try? makeBundle(name: "Future", script: script, api: 3)).flatMap(PluginManager.readGeneral)
+        assertTrue(futureAPI != nil && futureAPI?.isCompatible == false && futureAPI?.incompatibilityReason == "API 3",
                    "A future API is read as incompatible (needs a newer MacAmp)")
         assertTrue((try? makeBundle(name: "ZeroAPI", script: script, api: 0)).flatMap(PluginManager.readGeneral) == nil,
                    "API < 1 is rejected")
@@ -848,7 +848,7 @@ func pluginTests() {
                     ["unknown_command", "unsupported", "invalid", "not_found", "limit", "denied"],
                     "All 6 error codes defined")
 
-        func makeBundle(name: String, script: String, api: Int = 2, requires: Any? = nil, kind: String = "general") throws -> URL {
+        func makeBundle(name: String, script: String, api: Int = 3, requires: Any? = nil, kind: String = "general") throws -> URL {
             let bundle = root.appendingPathComponent("\(name).macampplugin")
             let macos = bundle.appendingPathComponent("Contents/MacOS")
             try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
@@ -888,16 +888,16 @@ func pluginTests() {
         guard let newerPlugin = installedNewer.general else { assertTrue(false, "Incompatible plug-in installs"); return }
         assertTrue(!newerPlugin.isCompatible, "Missing requirements mark plug-in incompatible")
         assertEqual(newerPlugin.incompatibilityReason, "window.controls, future.magic", "Missing requirements listed in order")
-        let api3Bundle = try makeBundle(name: "API2", script: "#!/bin/sh\nexit 0\n", api: 2, requires: ["window"])
-        guard let api3Plugin = PluginManager.readGeneral(api3Bundle) else { assertTrue(false, "API 2 bundle reads"); return }
-        assertTrue(!api3Plugin.isCompatible && api3Plugin.incompatibilityReason == "API 2", "API 2 is newer than this MacAmp")
+        let api3Bundle = try makeBundle(name: "API3", script: "#!/bin/sh\nexit 0\n", api: 3, requires: ["window"])
+        guard let api3Plugin = PluginManager.readGeneral(api3Bundle) else { assertTrue(false, "API 3 bundle reads"); return }
+        assertTrue(!api3Plugin.isCompatible && api3Plugin.incompatibilityReason == "API 3", "API 3 is newer than this MacAmp")
 
         let compatHost = GeneralPluginHost(actions: .init(
             offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
             play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
             stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }))
         assertEqual(compatHost.status(for: newerPlugin), "needs a newer MacAmp: window.controls, future.magic", "Incompatible status shown")
-        assertEqual(compatHost.status(for: api3Plugin), "needs a newer MacAmp: API 2", "API 2 status shown")
+        assertEqual(compatHost.status(for: api3Plugin), "needs a newer MacAmp: API 3", "API 3 status shown")
         // Even if session.json has enabled=true, incompatible plug-ins never start
         PersistenceManager.shared.state.generalPluginEnabled[newerPlugin.id] = true
         PersistenceManager.shared.state.generalPluginEnabled[api3Plugin.id] = true
