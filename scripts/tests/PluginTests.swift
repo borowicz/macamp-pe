@@ -1659,6 +1659,10 @@ func pluginTests() {
                 return content.contains("stderr: diagnostic stderr line") && content.contains("error [invalid]")
             }, timeout: 3), "stderr and error refusal lines are written to plug-in log")
             assertTrue(testLog.hasLog(for: pluginID), "hasLog becomes true after log exists (Show Log enabled)")
+            let directoryMode = (try? FileManager.default.attributesOfItem(atPath: logRoot.path)[.posixPermissions] as? NSNumber)?.intValue
+            let fileMode = (try? FileManager.default.attributesOfItem(atPath: testLog.fileURL(for: pluginID).path)[.posixPermissions] as? NSNumber)?.intValue
+            assertEqual(directoryMode, 0o700, "Plugin log directory is owner-only")
+            assertEqual(fileMode, 0o600, "Plugin log file is owner-only")
 
             host.setEnabled(plugin, false)
             _ = spinRunLoop(until: { host.processID(for: pluginID) == nil }, timeout: 2)
@@ -1678,6 +1682,8 @@ func pluginTests() {
         let rotatedText = (try? String(contentsOf: rotLog.rotatedFileURL(for: rotID), encoding: .utf8)) ?? ""
         assertTrue(activeText.contains("entry-5-"), "latest entry is in active .log")
         assertTrue(!rotatedText.isEmpty, "rotated .log.1 contains older entries")
+        let rotatedMode = (try? FileManager.default.attributesOfItem(atPath: rotLog.rotatedFileURL(for: rotID).path)[.posixPermissions] as? NSNumber)?.intValue
+        assertEqual(rotatedMode, 0o600, "Rotated plugin logs remain owner-only")
     }
 
     testGroup("Developer kit 4.5d: plugin-check on template, examples, and bad plug-ins") {

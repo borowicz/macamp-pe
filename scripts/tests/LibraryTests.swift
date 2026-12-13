@@ -683,6 +683,8 @@ func libraryTests() {
         reply = #"{"error":9,"message":"Invalid session key"}"#
         _ = awaitValue { await scrobbler.flush(); return true }
         assertTrue(!scrobbler.isConnected && state.state.lastFMQueue.count == 1, "Session revoked: disconnected, scrobble kept for later")
+        scrobbler.clearQueuedScrobbles()
+        assertTrue(state.state.lastFMQueue.isEmpty, "User can explicitly delete pending track metadata from local storage")
     }
 
     testGroup("SQLite Media Library, Migrations, and Multi-Source Radio (0.15)") {

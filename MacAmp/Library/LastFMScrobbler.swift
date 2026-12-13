@@ -239,6 +239,14 @@ public final class Scrobbler: ObservableObject {
         }
     }
 
+    /// Deletes pending track metadata stored locally; it is never sent after the queue is cleared.
+    public func clearQueuedScrobbles() {
+        persistence.state.lastFMQueue.removeAll()
+        persistence.scheduleSave()
+        status = ""
+        objectWillChange.send()
+    }
+
     public func disconnect() {
         isConnecting = false
         timer?.cancel()
