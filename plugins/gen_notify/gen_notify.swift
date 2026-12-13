@@ -21,7 +21,7 @@ private final class Output {
 }
 
 private struct Track: Equatable {
-    let url: String
+    let index: Int
     let title: String
     let artist: String
 }
@@ -47,8 +47,9 @@ private final class Notifier {
     private func handle(_ event: [String: Any]) -> Bool {
         switch event["event"] as? String {
         case "track":
-            guard let url = event["url"] as? String else { return true }
-            track = Track(url: url, title: event["title"] as? String ?? "", artist: event["artist"] as? String ?? "")
+            track = Track(index: event["index"] as? Int ?? 0,
+                          title: event["title"] as? String ?? "",
+                          artist: event["artist"] as? String ?? "")
             schedule()
         case "state":
             // `track` and `state` come in either order; a track selected while stopped waits for playback
@@ -75,8 +76,8 @@ private final class Notifier {
         work = nil
         guard playing, track == due, due != notified else { return }
         notified = due
-        // An untagged entry can have an empty title: fall back to its file or stream name
-        let title = due.title.isEmpty ? (due.url as NSString).lastPathComponent : due.title
+        // Do not request or retain source paths solely to construct a notification title.
+        let title = due.title.isEmpty ? "Unknown track" : due.title
         var command: [String: Any] = ["cmd": "notify", "title": String(title.prefix(Constants.textLimit))]
         if !due.artist.isEmpty { command["text"] = String(due.artist.prefix(Constants.textLimit)) }
         output.send(command)
