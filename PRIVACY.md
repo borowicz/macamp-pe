@@ -42,7 +42,7 @@ Bundled plug-ins have been migrated to API 2 and declare only the source-locatio
 
 Examples in this repository:
 - The optional Lyrics plug-in sends the current artist, title and duration to LRCLIB when it needs to look up lyrics and the result is not already cached. It does not make that lookup while the app is in offline mode.
-- The optional Remote plug-in starts an HTTP server for devices on the local network and shares selected player information with connected clients. Access-code protection can be changed or disabled in its settings; without a code, any device that can reach the local service may connect. Tailscale access is optional.
+- The optional Remote plug-in starts an HTTP server for devices on the local network and shares selected player metadata with connected clients. Access-code protection can be changed or disabled; without a code, any device that can reach the local service may connect. The server uses HTTP rather than TLS, so do not expose it on an untrusted Wi-Fi network. Tailscale access is optional; the access code is included in the initial link when that mode is enabled.
 - The optional Radio Recorder plug-in opens a second connection to the currently playing radio station and saves the stream locally.
 
 Plug-ins may have other network behavior. Their code, publisher and permissions must be reviewed independently of MacAmp's core.

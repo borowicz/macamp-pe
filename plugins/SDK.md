@@ -135,14 +135,13 @@ These bundles do not execute code:
 MacAmp's plug-in contract follows six rules:
 
 1. **Additive within an API version.** Plug-ins must ignore unknown events and fields; MacAmp ignores unknown command
-   fields. A behavior change that narrows access is introduced in a new API version.
+   fields. A behavior change that narrows access is introduced in a new API version. API 1 keeps the legacy full-path
+   and source-URL payload. API 2 sends metadata by default; local paths and HTTP(S) source URLs require `track.file`
+   and `track.stream-url`, respectively.
 2. **Named capabilities.** Working features are advertised in `hello.supports`. Inspect it at runtime and fall back
    cleanly when a capability is absent.
 3. **Declare hard requirements upfront.** Put mandatory capabilities in `MacAmpPluginRequires`. Missing requirements
    produce `needs a newer MacAmp: …` rather than runtime failures.
-4. **API 1 compatibility.** API 1 continues to receive full local paths and source URLs in track and playlist events.
-   API 2 receives metadata by default; local paths and HTTP(S) source URLs require `track.file` and
-   `track.stream-url`, respectively.
 4. **Refusals always reply with `error`.** Malformed JSON, unknown commands, unsupported features, invalid arguments,
    missing targets, and limit violations return an `error` event (exceeding the 20 lines/sec command rate limit is
    dropped silently). Any command may include an optional `req` field (string up to **64 characters** or an integer),
@@ -399,7 +398,7 @@ MacAmp Graphite player skin draws its own title bars with, so the plug-in window
 ### `hello` (always first)
 
 ```json
-{"event":"hello","api":1,"version":"0.14","offline":false,"cache":"/Users/example/Library/Caches/MacAmp/Plugins/com.example.macamp.my-plugin","settings":{"greeting":"Hello"},"supports":["player","settings","settings.number","cache","track.file","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
+{"event":"hello","api":2,"version":"0.17","offline":false,"settings":{"greeting":"Hello"},"supports":["player","settings","settings.number","cache","track.file","track.stream-url","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
 ```
 
 - `api` (int): echoes the plug-in's declared `MacAmpPluginAPI`.
