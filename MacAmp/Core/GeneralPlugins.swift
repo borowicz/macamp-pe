@@ -19,6 +19,7 @@ final class GeneralPluginHost {
         static let needsNewerStatusPrefix = "needs a newer MacAmp: "
         static let gainCapability = "track.gain"
         static let playlistCapability = "playlist.read"
+        static let trackMetadataCapability = "track.metadata"
         static let fileCapability = "track.file"
         static let streamURLCapability = "track.stream-url"
         /// Playlist changes within this time go out as one `playlist` event: tags read in the background change it often
@@ -564,23 +565,28 @@ final class GeneralPluginHost {
 
     private func trackEvent(for plugin: PluginManager.General) -> [String: Any]? {
         guard let track = actions.track() else { return nil }
+        guard plugin.api < 2 || plugin.requires.contains(Constants.trackMetadataCapability) else { return nil }
         return trackFields(track, api: plugin.api, requires: Set(plugin.requires))
             .merging(formatFields(track)) { $1 }.merging(["event": "track"]) { $1 }
     }
 
-    /// API 1 retains its original payload. API 2 grants file paths and source URLs by explicit capability.
-    func trackFields(_ track: Track, api: Int, requires: Set<String>) -> [String: Any] {
+    /// API 1 retains its original payload. API 2 requires track.metadata and separately scopes source locations.
+    func trackFields(_ track: Track, api: Int, requires: Set<String>, includeMetadata: Bool = false) -> [String: Any] {
         let legacy = api < 2
+        let includesMetadata = legacy || includeMetadata || requires.contains(Constants.trackMetadataCapability)
         let allowsFilePaths = legacy || requires.contains(Constants.fileCapability)
         let allowsSourceURL = legacy || requires.contains(Constants.streamURLCapability)
-        var fields: [String: Any] = ["title": track.title, "artist": track.artist, "duration": track.duration,
-                                     "index": track.index, "stream": track.stream]
+        var fields: [String: Any] = [:]
+        if includesMetadata {
+            fields = ["title": track.title, "artist": track.artist, "duration": track.duration,
+                      "index": track.index, "stream": track.stream]
+            if let album = track.album, !album.isEmpty { fields["album"] = album }
+        }
         if track.url.isFileURL, allowsFilePaths {
             fields["url"] = track.url.path
         } else if MacAmpNetwork.isWeb(track.url), allowsSourceURL {
             fields["url"] = track.url.absoluteString
         }
-        if let album = track.album, !album.isEmpty { fields["album"] = album }
         if allowsFilePaths, let file = track.file { fields["file"] = file.path }
         return fields
     }

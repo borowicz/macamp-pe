@@ -1623,23 +1623,26 @@ func pluginTests() {
         assertEqual(host.trackFields(remote, api: 1, requires: [])["url"] as? String,
                     remoteURL.absoluteString, "API 1 keeps legacy stream URL compatibility")
 
-        let privateLocal = host.trackFields(local, api: 2, requires: [])
-        assertTrue(privateLocal["url"] == nil && privateLocal["file"] == nil,
-                   "API 2 without track.file exposes no local paths")
-        let fileAccess = host.trackFields(local, api: 2, requires: ["track.file"])
+        let noMetadata = host.trackFields(local, api: 2, requires: [])
+        assertTrue(noMetadata.isEmpty, "API 2 sends no current-track event without track.metadata")
+        let metadata = host.trackFields(local, api: 2, requires: ["track.metadata"])
+        assertEqual(metadata["title"] as? String, "Track", "track.metadata grants track metadata")
+        assertTrue(metadata["url"] == nil && metadata["file"] == nil,
+                   "Track metadata does not implicitly grant local paths")
+        let fileAccess = host.trackFields(local, api: 2, requires: ["track.metadata", "track.file"])
         assertEqual(fileAccess["url"] as? String, localURL.path, "track.file grants the local source path")
         assertEqual(fileAccess["file"] as? String, localURL.path, "track.file grants the local file field")
-        assertTrue(host.trackFields(remote, api: 2, requires: ["track.file"])["url"] == nil,
+        assertTrue(host.trackFields(remote, api: 2, requires: ["track.metadata", "track.file"])["url"] == nil,
                    "track.file alone does not grant remote URLs")
 
-        let streamAccess = host.trackFields(remote, api: 2, requires: ["track.stream-url"])
+        let streamAccess = host.trackFields(remote, api: 2, requires: ["track.metadata", "track.stream-url"])
         assertEqual(streamAccess["url"] as? String, remoteURL.absoluteString, "track.stream-url grants the remote source URL")
-        assertTrue(host.trackFields(local, api: 2, requires: ["track.stream-url"])["url"] == nil,
+        assertTrue(host.trackFields(local, api: 2, requires: ["track.metadata", "track.stream-url"])["url"] == nil,
                    "track.stream-url alone does not grant local paths")
         let internalURL = URL(string: "subsonic://song/42.flac")!
         let internalTrack = GeneralPluginHost.Track(url: internalURL, title: "Server track", artist: "Artist",
                                                      album: nil, duration: 100, index: 3, stream: false)
-        assertTrue(host.trackFields(internalTrack, api: 2, requires: ["track.stream-url"])["url"] == nil,
+        assertTrue(host.trackFields(internalTrack, api: 2, requires: ["track.metadata", "track.stream-url"])["url"] == nil,
                    "HTTP(S)-only source URL access does not reveal internal media-server identifiers")
 
         let api2Plugin = PluginManager.General(bundle: logRoot, id: "api2-no-cache", title: "API 2", version: "1",

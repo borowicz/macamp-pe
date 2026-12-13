@@ -31,6 +31,8 @@ extension GeneralPluginHost {
 
     private func playlistEvent(for plugin: PluginManager.General) -> [String: Any] {
         let requires = Set(plugin.requires)
-        return ["event": "playlist", "tracks": actions.playlist().map { trackFields($0, api: plugin.api, requires: requires) }]
+        return ["event": "playlist", "tracks": actions.playlist().map {
+            trackFields($0, api: plugin.api, requires: requires, includeMetadata: true)
+        }]
     }
 }
