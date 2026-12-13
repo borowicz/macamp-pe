@@ -33,10 +33,10 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
     <key>MacAmpPluginTitle</key><string>MacAmp ReplayGain $VERSION [gen_replaygain]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
+    <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
-    <array><string>track.gain</string><string>playlist.read</string></array>
+    <array><string>track.gain</string><string>playlist.read</string><string>track.file</string></array>
     <key>MacAmpPluginSettings</key>
     <array>
         <dict>
