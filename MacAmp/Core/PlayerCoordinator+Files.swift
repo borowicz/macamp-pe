@@ -253,11 +253,16 @@ extension PlayerCoordinator {
                 : "\nFor CD ripping and Disk Writer: " + DiskWriterFormat.allCases.filter { plugin.encoders.contains($0.fileExtension) }.map(\.title).joined(separator: ", ") + "."
             message = "Install \(Self.manifestText(plugin.title))?\n\nIt adds: \(formats).\(ripping)\n\nMacAmp will run the plug-in's programs to convert these files for playback. \(Self.installPluginTrustNote)"
         case .general(let plugin):
-            let network = plugin.usesNetwork ? " It says it uses the internet." : " It says it doesn't use the internet."
+            let network = plugin.usesNetwork
+                ? " Its manifest declares internet access; this declaration is not enforced by macOS."
+                : " Its manifest declares no internet access, but MacAmp cannot prevent it from using the network."
             let compat = plugin.incompatibilityReason.map { "\n\nNeeds a newer MacAmp: \(Self.manifestText($0))." } ?? ""
             let after = PluginManager.keepsEnabledOnUpdate(plugin) ? "The plug-in stays enabled and restarts." : "The plug-in is disabled after installation."
             let sound = plugin.kind == .dsp ? " It reads and changes the sound you play (Preferences ▸ Plug-ins ▸ DSP/Effect)." : ""
-            message = "Install \(Self.manifestText(plugin.title))?\n\nMacAmp will run the plug-in's program when you enable it.\(sound)\(network) \(Self.installPluginTrustNote) \(after)\(compat)"
+            let sourceAccess = plugin.api < 2
+                ? " This legacy API 1 plug-in receives full local file paths and HTTP(S) source URLs in track and playlist events."
+                : " API 2 sends current-track metadata only with track.metadata; local paths additionally require track.file / track.gain and HTTP(S) source URLs require track.stream-url."
+            message = "Install \(Self.manifestText(plugin.title))?\n\nMacAmp will run the plug-in's program when you enable it.\(sound)\(network)\(sourceAccess) \(Self.installPluginTrustNote) \(after)\(compat)"
         }
         guard Win32Dialog.confirm(title: Self.installPluginTitle,
                                   message: message,

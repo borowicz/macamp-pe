@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Darwin
 
 /// Library ▸ Media Servers: UPnP AV / DLNA servers on the local network (NAS, MiniDLNA, Jellyfin, Plex...).
 /// Off until Preferences ▸ Media Library ▸ Media Servers turns it on: no tree node, no multicast, no requests.
@@ -45,6 +46,13 @@ public struct UPnPError: LocalizedError {
     public var errorDescription: String? { message }
 }
 
+private final class UPnPNoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 public enum UPnP {
     public static let scheme = "upnp"
     static let multicastHost = "239.255.255.250"
@@ -57,6 +65,9 @@ public enum UPnP {
     /// Browse asks for this many children at a time; `maxEntries` stops a runaway folder
     static let pageSize = 500
     static let maxEntries = 20_000
+    static let maxDescriptionBytes = 1 << 20
+    static let maxBrowseBytes = 8 << 20
+    static let maxAlbumArtBytes = 12 << 20
 
     // MARK: Discovery (SSDP)
 
@@ -155,28 +166,67 @@ public enum UPnP {
         return found.isEmpty ? [in_addr(s_addr: INADDR_ANY)] : found
     }
 
+    /// Only numeric IPv4 hosts on an active interface's directly connected subnet are accepted.
+    /// SSDP responders are untrusted: a LOCATION must not turn local discovery into an Internet request.
+    static func isOnLocalNetwork(_ url: URL) -> Bool {
+        guard MacAmpNetwork.isWeb(url), let host = url.host else { return false }
+        return ipv4HostsShareLocalSubnet(host, host)
+    }
+
+    static func isSameLocalNetwork(_ first: URL, _ second: URL) -> Bool {
+        guard MacAmpNetwork.isWeb(first), MacAmpNetwork.isWeb(second),
+              let firstHost = first.host, let secondHost = second.host else { return false }
+        if firstHost == secondHost { return true }
+        return ipv4HostsShareLocalSubnet(firstHost, secondHost)
+    }
+
+    private static func ipv4HostsShareLocalSubnet(_ first: String, _ second: String) -> Bool {
+        var a = in_addr(), b = in_addr()
+        guard inet_pton(AF_INET, first, &a) == 1, inet_pton(AF_INET, second, &b) == 1 else { return false }
+        var interfaces: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&interfaces) == 0, let head = interfaces else { return false }
+        defer { freeifaddrs(head) }
+        var item: UnsafeMutablePointer<ifaddrs>? = head
+        while let current = item?.pointee {
+            item = current.ifa_next
+            let flags = Int32(current.ifa_flags)
+            guard flags & IFF_UP != 0,
+                  let address = current.ifa_addr, address.pointee.sa_family == sa_family_t(AF_INET),
+                  let netmask = current.ifa_netmask, netmask.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            let local = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+            let mask = netmask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+            if (a.s_addr & mask) == (local & mask) && (b.s_addr & mask) == (local & mask) { return true }
+        }
+        return false
+    }
+
     /// LOCATION header of an SSDP answer
     static func location(in answer: String) -> URL? {
         for line in answer.components(separatedBy: "\r\n") {
             guard let colon = line.firstIndex(of: ":"), line[..<colon].trimmingCharacters(in: .whitespaces).lowercased() == "location" else { continue }
-            // Anyone on the network can answer: only a web address is fetched, never a file on this Mac
-            return URL(string: line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)).flatMap { MacAmpNetwork.isWeb($0) ? $0 : nil }
+            guard let url = URL(string: line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)),
+                  isOnLocalNetwork(url) else { return nil }
+            return url
         }
         return nil
     }
 
     static func server(at location: URL) async throws -> UPnPServer? {
-        parseDescription(try await fetch(URLRequest(url: location, timeoutInterval: requestTimeout)), location: location)
+        guard isOnLocalNetwork(location) else { throw UPnPError(message: "Media server address is outside the local network") }
+        return parseDescription(try await fetch(URLRequest(url: location, timeoutInterval: requestTimeout),
+                                                maximumBytes: maxDescriptionBytes), location: location)
     }
 
     /// The device description: its name, UDN and ContentDirectory (nil for a device without one)
     static func parseDescription(_ data: Data, location: URL) -> UPnPServer? {
         guard let root = UPnPElement.parse(data), let device = root.first("device") else { return nil }
         let base = root.first("URLBase").flatMap { URL(string: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? location
-        guard let service = root.all("service").first(where: { $0.first("serviceType")?.text.contains(":ContentDirectory:") == true }),
+        guard isSameLocalNetwork(base, location),
+              let service = root.all("service").first(where: { $0.first("serviceType")?.text.contains(":ContentDirectory:") == true }),
               let type = service.first("serviceType")?.text.trimmingCharacters(in: .whitespacesAndNewlines),
               let path = service.first("controlURL")?.text.trimmingCharacters(in: .whitespacesAndNewlines),
-              let control = URL(string: path, relativeTo: base)?.absoluteURL, MacAmpNetwork.isWeb(control) else { return nil }
+              let control = URL(string: path, relativeTo: base)?.absoluteURL,
+              isSameLocalNetwork(control, location) else { return nil }
         let name = device.first("friendlyName")?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? location.host ?? "Media Server"
         let udn = device.first("UDN")?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? location.absoluteString
         return UPnPServer(id: udn, name: name, control: control, serviceType: type)
@@ -341,16 +391,24 @@ public enum UPnP {
     static func albumArt(for url: URL) async throws -> Data? {
         guard let object = origin(url)?.object, let server = await server(for: url, search: true) else { return nil }
         let item = try parseBrowse(try await fetch(browseRequest(server, folder: object, start: 0, metadata: true))).entries.first
-        guard let art = item?.albumArt else { return nil }
+        guard let art = item?.albumArt, isSameLocalNetwork(art, server.control) else { return nil }
         var request = URLRequest(url: art, timeoutInterval: requestTimeout)
         request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await MacAmpNetwork.session.data(for: request)
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maxAlbumArtBytes,
+                                                            delegate: UPnPNoRedirectDelegate())
         guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType?.hasPrefix("image/") != false else { return nil }
         return data
     }
 
     static var cacheFolder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("MacAmp/UPnP", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let root = caches.appendingPathComponent("MacAmp", isDirectory: true)
+        let folder = root.appendingPathComponent("UPnP", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     /// Where the track's download lives in the cache: a hash of its address plus the type
@@ -394,9 +452,10 @@ public enum UPnP {
 
     // MARK: Helpers
 
-    static func fetch(_ request: URLRequest) async throws -> Data {
+    static func fetch(_ request: URLRequest, maximumBytes: Int = maxBrowseBytes) async throws -> Data {
         guard !MacAmpNetwork.isOffline else { throw MacAmpNetwork.offlineError }
-        let (data, response) = try await MacAmpNetwork.session.data(for: request)
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maximumBytes,
+                                                            delegate: UPnPNoRedirectDelegate())
         // A SOAP fault comes with HTTP 500 and a body that says why
         if let http = response as? HTTPURLResponse, http.statusCode != 200, http.statusCode != 500 {
             throw UPnPError(message: "Server answered HTTP \(http.statusCode)")

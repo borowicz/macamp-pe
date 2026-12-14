@@ -64,7 +64,7 @@ enum LastFM {
         } else {
             request = URLRequest(url: URL(string: apiURL.absoluteString + "?" + formEncoded(all))!)
         }
-        let (data, _) = try await MacAmpNetwork.session.data(for: request)
+        let (data, _) = try await MacAmpNetwork.data(for: request, maximumBytes: 2 << 20)
         guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw LastFMError(code: 0, message: "Unexpected answer from Last.fm")
         }
@@ -237,6 +237,14 @@ public final class Scrobbler: ObservableObject {
                 status = "[Error] \(error.localizedDescription)"
             }
         }
+    }
+
+    /// Deletes pending track metadata stored locally; it is never sent after the queue is cleared.
+    public func clearQueuedScrobbles() {
+        persistence.state.lastFMQueue.removeAll()
+        persistence.scheduleSave()
+        status = ""
+        objectWillChange.send()
     }
 
     public func disconnect() {

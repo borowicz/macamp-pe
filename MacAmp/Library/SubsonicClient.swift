@@ -61,6 +61,8 @@ public enum Subsonic {
     static let clientName = "MacAmp"
     public static let scheme = "subsonic"
     static let searchLimit = 500
+    static let maxAPIResponseBytes = 32 << 20
+    static let maxCoverArtBytes = 12 << 20
 
     // MARK: Settings
 
@@ -147,7 +149,7 @@ public enum Subsonic {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await MacAmpNetwork.session.data(for: request)
+        let (data, _) = try await MacAmpNetwork.data(for: request, maximumBytes: maxAPIResponseBytes)
         return try payload(data, key: key)
     }
 
@@ -214,7 +216,14 @@ public enum Subsonic {
     }
 
     static var cacheFolder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("MacAmp/Subsonic", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let root = caches.appendingPathComponent("MacAmp", isDirectory: true)
+        let folder = root.appendingPathComponent("Subsonic", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     /// The track as a local file: the original (`format=raw`, no transcoding) downloaded once into the cache.
@@ -264,7 +273,7 @@ public enum Subsonic {
                                       server: server, user: user, password: password) else { return nil }
         var request = URLRequest(url: source)
         request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await MacAmpNetwork.session.data(for: request)
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maxCoverArtBytes)
         // An error comes back as JSON instead of the picture
         if let mime = response.mimeType, mime.contains("json") || mime.contains("xml") { _ = try payload(data, key: nil) }
         return data

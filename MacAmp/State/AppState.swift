@@ -574,7 +574,9 @@ public class PersistenceManager {
     public var baseDir: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = appSupport.appendingPathComponent("MacAmp")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
         return dir
     }
     
@@ -621,6 +623,7 @@ public class PersistenceManager {
         pendingSave = nil
         do {
             try JSONEncoder().encode(state).write(to: sessionURL, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: sessionURL.path)
         } catch {
             NSLog("MacAmp: could not save session: %@", error.localizedDescription)
         }
@@ -638,6 +641,7 @@ public class PersistenceManager {
         if let data = try? JSONEncoder().encode(tracks) {
             // Atomic: a kill in the middle of a write must not leave a broken playlist.json
             try? data.write(to: playlistURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: playlistURL.path)
         }
     }
 }

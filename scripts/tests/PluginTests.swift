@@ -726,8 +726,8 @@ func pluginTests() {
         let parsed = PluginManager.readGeneral(bundle)
         assertTrue(parsed?.api == 1 && parsed?.version == "1.0" && parsed?.settings.count == 3, "General package and settings read")
         assertEqual(parsed?.settings.map(\.kind), [.choice, .text, .checkbox], "Setting types kept")
-        let futureAPI = (try? makeBundle(name: "Future", script: script, api: 2)).flatMap(PluginManager.readGeneral)
-        assertTrue(futureAPI != nil && futureAPI?.isCompatible == false && futureAPI?.incompatibilityReason == "API 2",
+        let futureAPI = (try? makeBundle(name: "Future", script: script, api: 3)).flatMap(PluginManager.readGeneral)
+        assertTrue(futureAPI != nil && futureAPI?.isCompatible == false && futureAPI?.incompatibilityReason == "API 3",
                    "A future API is read as incompatible (needs a newer MacAmp)")
         assertTrue((try? makeBundle(name: "ZeroAPI", script: script, api: 0)).flatMap(PluginManager.readGeneral) == nil,
                    "API < 1 is rejected")
@@ -842,13 +842,13 @@ func pluginTests() {
             try? FileManager.default.removeItem(at: root)
         }
 
-        let expectedSupports = ["player", "settings", "settings.number", "cache", "track.file", "errors", "window", "window.lines", "notify", "track.gain", "playlist.read", "settings.qr", "player.options", "player.eq", "skin.colors", "window.skin"]
-        assertEqual(PluginCapability.supportedNames(for: .general), expectedSupports, "Capability table matches 0.16 stable list")
+        let expectedSupports = ["player", "track.metadata", "settings", "settings.number", "cache", "track.file", "track.stream-url", "errors", "window", "window.lines", "notify", "track.gain", "playlist.read", "settings.qr", "player.options", "player.eq", "skin.colors", "window.skin"]
+        assertEqual(PluginCapability.supportedNames(for: .general), expectedSupports, "Capability table matches API 2 stable list")
         assertEqual(Set(PluginErrorCode.allCases.map(\.rawValue)),
                     ["unknown_command", "unsupported", "invalid", "not_found", "limit", "denied"],
                     "All 6 error codes defined")
 
-        func makeBundle(name: String, script: String, api: Int = 2, requires: Any? = nil, kind: String = "general") throws -> URL {
+        func makeBundle(name: String, script: String, api: Int = 3, requires: Any? = nil, kind: String = "general") throws -> URL {
             let bundle = root.appendingPathComponent("\(name).macampplugin")
             let macos = bundle.appendingPathComponent("Contents/MacOS")
             try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
@@ -888,16 +888,16 @@ func pluginTests() {
         guard let newerPlugin = installedNewer.general else { assertTrue(false, "Incompatible plug-in installs"); return }
         assertTrue(!newerPlugin.isCompatible, "Missing requirements mark plug-in incompatible")
         assertEqual(newerPlugin.incompatibilityReason, "window.controls, future.magic", "Missing requirements listed in order")
-        let api3Bundle = try makeBundle(name: "API2", script: "#!/bin/sh\nexit 0\n", api: 2, requires: ["window"])
-        guard let api3Plugin = PluginManager.readGeneral(api3Bundle) else { assertTrue(false, "API 2 bundle reads"); return }
-        assertTrue(!api3Plugin.isCompatible && api3Plugin.incompatibilityReason == "API 2", "API 2 is newer than this MacAmp")
+        let api3Bundle = try makeBundle(name: "API3", script: "#!/bin/sh\nexit 0\n", api: 3, requires: ["window"])
+        guard let api3Plugin = PluginManager.readGeneral(api3Bundle) else { assertTrue(false, "API 3 bundle reads"); return }
+        assertTrue(!api3Plugin.isCompatible && api3Plugin.incompatibilityReason == "API 3", "API 3 is newer than this MacAmp")
 
         let compatHost = GeneralPluginHost(actions: .init(
             offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
             play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
             stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }))
         assertEqual(compatHost.status(for: newerPlugin), "needs a newer MacAmp: window.controls, future.magic", "Incompatible status shown")
-        assertEqual(compatHost.status(for: api3Plugin), "needs a newer MacAmp: API 2", "API 2 status shown")
+        assertEqual(compatHost.status(for: api3Plugin), "needs a newer MacAmp: API 3", "API 3 status shown")
         // Even if session.json has enabled=true, incompatible plug-ins never start
         PersistenceManager.shared.state.generalPluginEnabled[newerPlugin.id] = true
         PersistenceManager.shared.state.generalPluginEnabled[api3Plugin.id] = true
@@ -1486,7 +1486,7 @@ func pluginTests() {
             assertEqual(entry["status"] as? String, expected.status.rawValue, "capability \(expected.name) status matches")
             let kinds = Set((entry["kinds"] as? [String] ?? []).compactMap(PluginKind.init(rawValue:)))
             assertEqual(kinds, expected.kinds, "capability \(expected.name) kinds match")
-            assertTrue(entry["minAPI"] == nil, "capability \(expected.name) has no minAPI: one API")
+            assertTrue(entry["minAPI"] == nil, "capability \(expected.name) has no separate minAPI field")
         }
 
         // 3. Stable commands, reserved commands, stable events, windowContents, errorCodes
@@ -1603,6 +1603,81 @@ func pluginTests() {
         assertTrue(forbiddenRefs.allSatisfy { !readme.contains($0) }, "README.md has no references to core source or scripts/")
     }
 
+    testGroup("Plug-in API 2: capability-scoped source locations") {
+        let logRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/api2-log-\(UUID().uuidString)", isDirectory: true)
+        let host = GeneralPluginHost(actions: .init(
+            offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
+            play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
+            stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }),
+            log: GeneralPluginLog(root: logRoot))
+        let localURL = URL(fileURLWithPath: "/Users/example/Music/Private/Track.flac")
+        let local = GeneralPluginHost.Track(url: localURL, title: "Track", artist: "Artist", album: "Album",
+                                            duration: 180, index: 1, stream: false, file: localURL)
+        let remoteURL = URL(string: "https://radio.example/private-token/stream?key=secret")!
+        let remote = GeneralPluginHost.Track(url: remoteURL, title: "Radio", artist: "", album: nil,
+                                             duration: 0, index: 2, stream: true)
+
+        let legacy = host.trackFields(local, api: 1, requires: [])
+        assertEqual(legacy["url"] as? String, localURL.path, "API 1 keeps legacy local URL compatibility")
+        assertEqual(legacy["file"] as? String, localURL.path, "API 1 keeps legacy file field compatibility")
+        assertEqual(host.trackFields(remote, api: 1, requires: [])["url"] as? String,
+                    remoteURL.absoluteString, "API 1 keeps legacy stream URL compatibility")
+
+        let noMetadata = host.trackFields(local, api: 2, requires: [])
+        assertTrue(noMetadata.isEmpty, "API 2 sends no current-track event without track.metadata")
+        let metadata = host.trackFields(local, api: 2, requires: ["track.metadata"])
+        assertEqual(metadata["title"] as? String, "Track", "track.metadata grants track metadata")
+        assertTrue(metadata["url"] == nil && metadata["file"] == nil,
+                   "Track metadata does not implicitly grant local paths")
+        let fileAccess = host.trackFields(local, api: 2, requires: ["track.metadata", "track.file"])
+        assertEqual(fileAccess["url"] as? String, localURL.path, "track.file grants the local source path")
+        assertEqual(fileAccess["file"] as? String, localURL.path, "track.file grants the local file field")
+        assertTrue(host.trackFields(remote, api: 2, requires: ["track.metadata", "track.file"])["url"] == nil,
+                   "track.file alone does not grant remote URLs")
+
+        let streamAccess = host.trackFields(remote, api: 2, requires: ["track.metadata", "track.stream-url"])
+        assertEqual(streamAccess["url"] as? String, remoteURL.absoluteString, "track.stream-url grants the remote source URL")
+        assertTrue(host.trackFields(local, api: 2, requires: ["track.metadata", "track.stream-url"])["url"] == nil,
+                   "track.stream-url alone does not grant local paths")
+        let internalURL = URL(string: "subsonic://song/42.flac")!
+        let internalTrack = GeneralPluginHost.Track(url: internalURL, title: "Server track", artist: "Artist",
+                                                     album: nil, duration: 100, index: 3, stream: false)
+        assertTrue(host.trackFields(internalTrack, api: 2, requires: ["track.metadata", "track.stream-url"])["url"] == nil,
+                   "HTTP(S)-only source URL access does not reveal internal media-server identifiers")
+
+        let eventHost = GeneralPluginHost(actions: .init(
+            offline: { true }, track: { local }, playback: { (.stopped, 0) }, volume: { 50 },
+            play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
+            stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }),
+            log: GeneralPluginLog(root: logRoot))
+        let noMetadataPlugin = PluginManager.General(bundle: logRoot, id: "api2-no-metadata", title: "No metadata", version: "1",
+                                                     tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                                     settings: [], requires: [])
+        let metadataPlugin = PluginManager.General(bundle: logRoot, id: "api2-metadata", title: "Metadata", version: "1",
+                                                   tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                                   settings: [], requires: ["track.metadata"])
+        assertTrue(eventHost.trackEvent(for: noMetadataPlugin) == nil,
+                   "API 2 host does not send a current-track event without track.metadata")
+        let metadataEvent = eventHost.trackEvent(for: metadataPlugin)
+        assertEqual(metadataEvent?["title"] as? String, "Track", "track.metadata opt-in receives the current-track event")
+        assertTrue(metadataEvent?["url"] == nil && metadataEvent?["file"] == nil,
+                   "Current-track metadata subscription does not grant source locations")
+
+        let api2Plugin = PluginManager.General(bundle: logRoot, id: "api2-no-cache", title: "API 2", version: "1",
+                                               tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                               settings: [], requires: [])
+        let api2WithCache = PluginManager.General(bundle: logRoot, id: "api2-cache", title: "API 2 cache", version: "1",
+                                                  tool: URL(fileURLWithPath: "/bin/true"), api: 2, usesNetwork: false,
+                                                  settings: [], requires: ["cache"])
+        let api1Plugin = PluginManager.General(bundle: logRoot, id: "api1-legacy", title: "API 1", version: "1",
+                                               tool: URL(fileURLWithPath: "/bin/true"), api: 1, usesNetwork: false,
+                                               settings: [], requires: [])
+        assertTrue(host.helloEvent(for: api2Plugin)["cache"] == nil, "API 2 omits the cache path unless requested")
+        assertEqual(host.helloEvent(for: api2WithCache)["cache"] as? String,
+                    GeneralPluginHost.cacheFolder(for: api2WithCache.id).path, "API 2 cache capability grants its private cache path")
+        assertTrue(host.helloEvent(for: api1Plugin)["cache"] != nil, "API 1 keeps the legacy hello cache field")
+    }
+
     testGroup("General Purpose log 4.5c: stderr, error, rotation and Show Log") {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/general-log-\(UUID().uuidString)", isDirectory: true)
         let logRoot = root.appendingPathComponent("Logs", isDirectory: true)
@@ -1659,6 +1734,10 @@ func pluginTests() {
                 return content.contains("stderr: diagnostic stderr line") && content.contains("error [invalid]")
             }, timeout: 3), "stderr and error refusal lines are written to plug-in log")
             assertTrue(testLog.hasLog(for: pluginID), "hasLog becomes true after log exists (Show Log enabled)")
+            let directoryMode = (try? FileManager.default.attributesOfItem(atPath: logRoot.path)[.posixPermissions] as? NSNumber)?.intValue
+            let fileMode = (try? FileManager.default.attributesOfItem(atPath: testLog.fileURL(for: pluginID).path)[.posixPermissions] as? NSNumber)?.intValue
+            assertEqual(directoryMode, 0o700, "Plugin log directory is owner-only")
+            assertEqual(fileMode, 0o600, "Plugin log file is owner-only")
 
             host.setEnabled(plugin, false)
             _ = spinRunLoop(until: { host.processID(for: pluginID) == nil }, timeout: 2)
@@ -1678,6 +1757,8 @@ func pluginTests() {
         let rotatedText = (try? String(contentsOf: rotLog.rotatedFileURL(for: rotID), encoding: .utf8)) ?? ""
         assertTrue(activeText.contains("entry-5-"), "latest entry is in active .log")
         assertTrue(!rotatedText.isEmpty, "rotated .log.1 contains older entries")
+        let rotatedMode = (try? FileManager.default.attributesOfItem(atPath: rotLog.rotatedFileURL(for: rotID).path)[.posixPermissions] as? NSNumber)?.intValue
+        assertEqual(rotatedMode, 0o600, "Rotated plugin logs remain owner-only")
     }
 
     testGroup("Developer kit 4.5d: plugin-check on template, examples, and bad plug-ins") {

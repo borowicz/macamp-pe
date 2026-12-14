@@ -99,7 +99,9 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKScriptMessageHa
     static func address(from text: String) -> URL? {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return nil }
-        if let url = URL(string: t), let scheme = url.scheme, ["http", "https", "file"].contains(scheme.lowercased()) { return url }
+        if let url = URL(string: t), let scheme = url.scheme {
+            return ["http", "https"].contains(scheme.lowercased()) ? url : nil
+        }
         return URL(string: "https://" + t)
     }
 
@@ -127,7 +129,9 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKScriptMessageHa
             decisionHandler(.cancel)
             return coordinator.showLibraryWindow(at: .internetRadio)
         }
-        guard let url = action.request.url, BrowserController.isMedia(url) else { return decisionHandler(.allow) }
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        if url.isFileURL { return decisionHandler(.cancel) }
+        guard BrowserController.isMedia(url) else { return decisionHandler(.allow) }
         decisionHandler(.cancel)
         handOver(url)
     }
@@ -180,7 +184,9 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKScriptMessageHa
         let ext = url.pathExtension.lowercased()
         if AppConstants.Audio.playlistExtensions.contains(ext) {
             Task { @MainActor in
-                guard let (data, _) = try? await MacAmpNetwork.session.data(from: url) else { return }
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 15
+                guard let (data, _) = try? await MacAmpNetwork.data(for: request, maximumBytes: MacAmpNetwork.maxPlaylistBytes) else { return }
                 // A list from the web may name web addresses only, not local files or servers
                 let tracks = PlaylistIO.parse(data: data, ext: ext, baseURL: url.deletingLastPathComponent()).filter { MacAmpNetwork.isWeb($0.url) }
                 LibraryActions.play(tracks, enqueue: false)

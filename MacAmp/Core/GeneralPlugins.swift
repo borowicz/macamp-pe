@@ -19,6 +19,9 @@ final class GeneralPluginHost {
         static let needsNewerStatusPrefix = "needs a newer MacAmp: "
         static let gainCapability = "track.gain"
         static let playlistCapability = "playlist.read"
+        static let trackMetadataCapability = "track.metadata"
+        static let fileCapability = "track.file"
+        static let streamURLCapability = "track.stream-url"
         /// Playlist changes within this time go out as one `playlist` event: tags read in the background change it often
         static let playlistDelay: TimeInterval = 0.5
         /// How long a track waits for `gain` answers before it starts; a later answer still applies
@@ -30,14 +33,23 @@ final class GeneralPluginHost {
 
     /// Root folder for plug-in caches (`Caches/MacAmp/Plugins/<id>`), cleared by Clear cache
     nonisolated static var cacheRoot: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("MacAmp/Plugins", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let root = caches.appendingPathComponent("MacAmp", isDirectory: true)
+        let folder = root.appendingPathComponent("Plugins", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     nonisolated static func cacheFolder(for pluginID: String) -> URL {
         let cleaned = pluginID.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        let folder = (cleaned.isEmpty || cleaned == "." || cleaned == "..") ? "plugin" : cleaned
-        return cacheRoot.appendingPathComponent(folder, isDirectory: true)
+        let name = (cleaned.isEmpty || cleaned == "." || cleaned == "..") ? "plugin" : cleaned
+        let folder = cacheRoot.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        return folder
     }
 
     struct Track {
@@ -220,7 +232,10 @@ final class GeneralPluginHost {
     }
 
     func trackChanged() {
-        broadcast { self.trackEvent() }
+        for (id, process) in processes {
+            guard let plugin = plugins[id], let event = trackEvent(for: plugin) else { continue }
+            process.send(event)
+        }
         prepareNext()
     }
     func playbackChanged() { broadcast { self.stateEvent() } }
@@ -260,7 +275,6 @@ final class GeneralPluginHost {
         let process = GeneralPluginProcess(plugin: plugin,
             onLine: { [weak self] line, oversized in Task { @MainActor in self?.receive(line, oversized: oversized, from: plugin.id) } },
             onStderr: { [plugin, logger] text in
-                print("General plug-in \(plugin.title): \(text)")
                 logger.append("stderr: \(text)", for: plugin.id)
             },
             onExit: { [weak self] expected in Task { @MainActor in self?.exited(plugin.id, expected: expected) } })
@@ -275,7 +289,7 @@ final class GeneralPluginHost {
             if PluginSkin.exists(in: plugin.bundle) {
                 do { try windows.openSkinWindow(plugin, show: false) } catch { log.append("skin refused: \(error)", for: plugin.id) }
             }
-            if let track = trackEvent() { process.send(track) }
+            if let track = trackEvent(for: plugin) { process.send(track) }
             playerEvents().forEach(process.send)
             sendPlaylist(to: plugin.id)
             // Enabled while a file plays: its answer applies when it comes, without restarting the track
@@ -283,7 +297,6 @@ final class GeneralPluginHost {
                 ask(plugin.id, about: file.path)
             }
         } catch {
-            print("General plug-in \(plugin.title): \(error.localizedDescription)")
             log.append("failed to start: \(error.localizedDescription)", for: plugin.id)
             processes[plugin.id] = nil
             exited(plugin.id, expected: false)
@@ -416,7 +429,7 @@ final class GeneralPluginHost {
         case "gain":
             if let error = receiveGain(command, from: id) { return fail(error.code, error.message) }
         case "get":
-            if let track = trackEvent() { processes[id]?.send(track) }
+            if let track = trackEvent(for: plugin) { processes[id]?.send(track) }
             playerEvents().forEach { processes[id]?.send($0) }
             sendPlaylist(to: id)
         case "setting":
@@ -540,24 +553,41 @@ final class GeneralPluginHost {
         for (id, process) in processes { process.send(event(id)) }
     }
 
-    private func helloEvent(for plugin: PluginManager.General) -> [String: Any] {
-        ["event": "hello", "api": plugin.api, "version": AppConstants.App.version,
-         "offline": actions.offline(), "settings": jsonSettings(settings(for: plugin)),
-         "supports": PluginCapability.supportedNames(for: plugin.kind), "cache": Self.cacheFolder(for: plugin.id).path]
+    func helloEvent(for plugin: PluginManager.General) -> [String: Any] {
+        var event: [String: Any] = ["event": "hello", "api": plugin.api, "version": AppConstants.App.version,
+                                    "offline": actions.offline(), "settings": jsonSettings(settings(for: plugin)),
+                                    "supports": PluginCapability.supportedNames(for: plugin.kind)]
+        if plugin.api < 2 || plugin.requires.contains("cache") {
+            event["cache"] = Self.cacheFolder(for: plugin.id).path
+        }
+        return event
     }
 
-    private func trackEvent() -> [String: Any]? {
+    func trackEvent(for plugin: PluginManager.General) -> [String: Any]? {
         guard let track = actions.track() else { return nil }
-        return trackFields(track).merging(formatFields(track)) { $1 }.merging(["event": "track"]) { $1 }
+        guard plugin.api < 2 || plugin.requires.contains(Constants.trackMetadataCapability) else { return nil }
+        return trackFields(track, api: plugin.api, requires: Set(plugin.requires))
+            .merging(formatFields(track)) { $1 }.merging(["event": "track"]) { $1 }
     }
 
-    /// A track's fields, the same in `track` and in each entry of `playlist`
-    func trackFields(_ track: Track) -> [String: Any] {
-        var fields: [String: Any] = ["url": track.url.isFileURL ? track.url.path : track.url.absoluteString,
-                                     "title": track.title, "artist": track.artist, "duration": track.duration,
-                                     "index": track.index, "stream": track.stream]
-        if let album = track.album, !album.isEmpty { fields["album"] = album }
-        if let file = track.file { fields["file"] = file.path }
+    /// API 1 retains its original payload. API 2 requires track.metadata and separately scopes source locations.
+    func trackFields(_ track: Track, api: Int, requires: Set<String>, includeMetadata: Bool = false) -> [String: Any] {
+        let legacy = api < 2
+        let includesMetadata = legacy || includeMetadata || requires.contains(Constants.trackMetadataCapability)
+        let allowsFilePaths = legacy || requires.contains(Constants.fileCapability)
+        let allowsSourceURL = legacy || requires.contains(Constants.streamURLCapability)
+        var fields: [String: Any] = [:]
+        if includesMetadata {
+            fields = ["title": track.title, "artist": track.artist, "duration": track.duration,
+                      "index": track.index, "stream": track.stream]
+            if let album = track.album, !album.isEmpty { fields["album"] = album }
+        }
+        if track.url.isFileURL, allowsFilePaths {
+            fields["url"] = track.url.path
+        } else if MacAmpNetwork.isWeb(track.url), allowsSourceURL {
+            fields["url"] = track.url.absoluteString
+        }
+        if allowsFilePaths, let file = track.file { fields["file"] = file.path }
         return fields
     }
 

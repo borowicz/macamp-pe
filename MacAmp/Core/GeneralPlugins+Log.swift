@@ -55,7 +55,11 @@ final class GeneralPluginLog: @unchecked Sendable {
 
         queue.async {
             let fm = FileManager.default
-            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            if fm.fileExists(atPath: target.path) {
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+            }
             if let attrs = try? fm.attributesOfItem(atPath: target.path),
                let size = attrs[.size] as? Int,
                size + payload.count > limit {
@@ -63,8 +67,9 @@ final class GeneralPluginLog: @unchecked Sendable {
                 try? fm.moveItem(at: target, to: rotated)
             }
             if !fm.fileExists(atPath: target.path) {
-                fm.createFile(atPath: target.path, contents: nil)
+                fm.createFile(atPath: target.path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
             if let handle = try? FileHandle(forWritingTo: target) {
                 defer { try? handle.close() }
                 _ = try? handle.seekToEnd()

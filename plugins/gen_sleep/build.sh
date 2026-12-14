@@ -35,7 +35,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
     <key>MacAmpPluginTitle</key><string>MacAmp Sleep Timer $VERSION [gen_sleep]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
+    <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginSettings</key>
     <array>

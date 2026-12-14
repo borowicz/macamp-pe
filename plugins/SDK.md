@@ -82,15 +82,15 @@ These bundles do not execute code:
 <key>MacAmpPluginKind</key><string>general</string>
 <key>MacAmpPluginTool</key><string>my-plugin</string>
 <key>MacAmpPluginTitle</key><string>My Plug-in 1.0 [gen_myplugin]</string>
-<key>MacAmpPluginAPI</key><integer>1</integer>
+<key>MacAmpPluginAPI</key><integer>2</integer>
 <key>MacAmpPluginNetwork</key><false/>
 ```
 
 | Key | Type | Required | Rules |
 |---|---|---|---|
 | `MacAmpPluginTool` | string | Yes | Non-empty executable filename inside `Contents/MacOS/`; must not contain `/` |
-| `MacAmpPluginAPI` | integer | Yes | `1` (values `< 1` or non-integers reject the bundle; higher values install as incompatible: `needs a newer MacAmp: API N`). The number changes only for an incompatible contract; new features arrive as capabilities |
-| `MacAmpPluginNetwork` | boolean | No | Defaults to `false`; must be a strict boolean if present; shown during installation and in About |
+| `MacAmpPluginAPI` | integer | Yes | `1` keeps the legacy full-path/source-URL payload. `2` scopes local paths and HTTP(S) source URLs to declared capabilities. Values `< 1` or non-integers reject the bundle; values above the host maximum install as incompatible. |
+| `MacAmpPluginNetwork` | boolean | No | Defaults to `false`; must be a strict boolean if present; shown during installation and in About. **Informational only:** plug-ins run unsandboxed, so MacAmp cannot enforce network isolation regardless of this value. |
 | `MacAmpPluginRequires` | array of strings | No | Non-empty capability names required to run; non-array or empty strings reject the bundle; unknown/unsupported names mark the plug-in incompatible (`needs a newer MacAmp: …`) |
 | `MacAmpPluginSettings` | array of dicts | No | Setting descriptors drawn in Configure (see **Settings and Configure**) |
 
@@ -134,10 +134,12 @@ These bundles do not execute code:
 
 MacAmp's plug-in contract follows six rules:
 
-1. **Additive only.** Within API 1, MacAmp only adds events, commands, fields, and capability names. Plug-ins must
-   ignore unknown events and unknown fields; MacAmp ignores unknown fields in commands.
-2. **Named capabilities.** Working features are advertised in `hello.supports`. Inspect `hello.supports` at runtime and
-   fall back cleanly when a capability is absent.
+1. **Additive within an API version.** Plug-ins must ignore unknown events and fields; MacAmp ignores unknown command
+   fields. A behavior change that narrows access is introduced in a new API version. API 1 keeps the legacy full-path
+   and source-URL payload. API 2 sends the current-track event only to plugins declaring `track.metadata`; source
+   locations additionally require `track.file` or `track.stream-url`.
+2. **Named capabilities.** Working features are advertised in `hello.supports`. Inspect it at runtime and fall back
+   cleanly when a capability is absent.
 3. **Declare hard requirements upfront.** Put mandatory capabilities in `MacAmpPluginRequires`. Missing requirements
    produce `needs a newer MacAmp: …` rather than runtime failures.
 4. **Refusals always reply with `error`.** Malformed JSON, unknown commands, unsupported features, invalid arguments,
@@ -154,12 +156,14 @@ MacAmp's plug-in contract follows six rules:
 
 | Capability | Provides |
 |---|---|
-| `player` | `hello`, `track`, `state`, `seek`, `volume`, `settings`, `quit` events; `play`, `pause`, `stop`, `next`, `previous`, `seek`, `fadeout`, `stop_after_current`, `volume`, `enqueue`, `status`, `get` commands |
+| `player` | `hello`, `state`, `seek`, `volume`, `settings`, `quit` events; `play`, `pause`, `stop`, `next`, `previous`, `seek`, `fadeout`, `stop_after_current`, `volume`, `enqueue`, `status`, `get` commands |
+| `track.metadata` | Current-track `track` event (API 2 only) |
 | `settings` | `MacAmpPluginSettings` (`checkbox`, `text`, `choice`) and `setting` command |
 | `settings.number` | Integer `number` setting (`min`, `max`, `default`) |
 | `settings.qr` | Read-only `qr` setting: a value the plug-in sets, shown as selectable text and a QR code (since 0.14) |
-| `cache` | `hello.cache` per-plug-in cache directory |
-| `track.file` | Local `file` path on `track` events |
+| `cache` | `hello.cache` per-plug-in cache directory; sent in API 2 only when `cache` is declared |
+| `track.file` | Local source path in `track.url` and `track.file` fields on API 2 `track` and `playlist` events |
+| `track.stream-url` | HTTP(S) source URL in `track.url` on API 2 `track` and `playlist` events |
 | `errors` | `error` event and optional `req` correlation field |
 | `window` | `window`, `window_show`, `window_hide` commands; `window_shown`, `window_hidden` events |
 | `window.lines` | `window` with `content: "lines"`, `window_lines`, `window_select`, `window_style`, `window_click` |
@@ -212,10 +216,9 @@ applies answers. A new feature belongs in a plug-in; MacAmp gains at most a new 
 
 Who gets what, and how often:
 
-- Every running plug-in gets the player events (`track`, `state`, `seek`, `volume`, `options`, `balance`, `eq`,
-  `settings`), each sent once, when
-  that thing changes. There are no timers or periodic ticks: a plug-in that shows time (like Lyrics) computes it from
-  the last `state`.
+- Every running plug-in gets non-track player events (`state`, `seek`, `volume`, `options`, `balance`, `eq`,
+  `settings`), each sent when that thing changes. API 1 plugins also receive legacy `track` events; API 2 receives
+  them only when the plugin declares `track.metadata`. There are no timers or periodic ticks.
 - A plug-in that does not need an event ignores it; most plug-ins answer nothing and only send commands when they
   decide to (Lyrics fills its window, Notifications sends `notify`).
 - Questions go only to plug-ins that list their capability in `MacAmpPluginRequires` (today `prepare` for
@@ -395,7 +398,7 @@ MacAmp Graphite player skin draws its own title bars with, so the plug-in window
 ### `hello` (always first)
 
 ```json
-{"event":"hello","api":1,"version":"0.14","offline":false,"cache":"/Users/example/Library/Caches/MacAmp/Plugins/com.example.macamp.my-plugin","settings":{"greeting":"Hello"},"supports":["player","settings","settings.number","cache","track.file","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
+{"event":"hello","api":2,"version":"0.17","offline":false,"settings":{"greeting":"Hello"},"supports":["player","track.metadata","settings","settings.number","cache","track.file","track.stream-url","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
 ```
 
 - `api` (int): echoes the plug-in's declared `MacAmpPluginAPI`.
@@ -405,18 +408,24 @@ MacAmp Graphite player skin draws its own title bars with, so the plug-in window
   (the Remote plug-in) keeps working.
 - `settings` (object): current values for keys declared in `MacAmpPluginSettings`.
 - `supports` (array of strings): stable capability names this MacAmp offers, in table order.
-- `cache` (string): writable path `Caches/MacAmp/Plugins/<id>`. Create the directory when needed;
-  MacAmp's **Clear cache** deletes files inside it.
+- `cache` (string, optional in API 2): writable path `Caches/MacAmp/Plugins/<id>`. API 2 sends it only to
+  plug-ins that declare `cache`; API 1 always receives it. Create the directory when needed; MacAmp's
+  **Clear cache** deletes files inside it.
 
 ### `track`
 
+API 1 receives the legacy current-track event automatically. API 2 receives it only when the plugin declares
+`track.metadata`. Metadata access does not imply access to source locations.
+
 ```json
-{"event":"track","url":"/Music/Album/Song.mp3","file":"/Music/Album/Song.mp3","title":"Song","artist":"Artist","album":"Album","duration":245.2,"index":4,"stream":false}
+{"event":"track","title":"Song","artist":"Artist","album":"Album","duration":245.2,"index":4,"stream":false}
 ```
 
-- `url` (string): local path for files, or URL for streams / Subsonic tracks.
+- `url` (string, optional): API 1 always receives the full local path or source URL. API 2 receives a local path
+  only when the plug-in declares `track.file`, or an HTTP(S) source URL only when it declares `track.stream-url`.
+  Otherwise it is omitted.
 - `file` (string, optional): local filesystem path when a local copy exists (regular file or downloaded Subsonic cache
-  file); omitted otherwise.
+  file); API 2 sends it only to plug-ins declaring `track.file`.
 - `title` (string), `artist` (string), `album` (string, optional). Any of them may be empty: an untagged file has an
   empty `artist` and its file name as `title`; a radio stream has its playlist title (station name or URL) as
   `title` and usually an empty `artist`. Do not build "artist - title" without checking for empty parts.
@@ -427,7 +436,7 @@ MacAmp Graphite player skin draws its own title bars with, so the plug-in window
   loaded track, what the main window shows; present only while this track is the one loaded (a track selected while
   stopped before it ever played has none). A stream reports the kHz its server announced (`sampleRate` 44000 or 22000).
 
-A radio stream sends `track` again, with the same `url` and `index`, whenever its station reports a new song title
+A radio stream sends `track` again, with the same `url` (when available to that API/capability) and `index`, whenever its station reports a new song title
 (ICY / HLS metadata); `title` and `artist` then hold the song. MacAmp may also repeat an unchanged `track`, so compare
 with the last one you handled before acting on it.
 
@@ -478,14 +487,16 @@ within a moment.
 ### `playlist`
 
 ```json
-{"event":"playlist","tracks":[{"url":"/Music/Album/01.flac","title":"Intro","artist":"Band","duration":61.5,"index":1,"stream":false,"file":"/Music/Album/01.flac"},
-                              {"url":"http://radio.example/stream","title":"Radio","artist":"","duration":0,"index":2,"stream":true}]}
+{"event":"playlist","tracks":[{"title":"Intro","artist":"Band","duration":61.5,"index":1,"stream":false},
+                              {"title":"Radio","artist":"","duration":0,"index":2,"stream":true}]}
 ```
 
 - Capability `playlist.read`; sent only to plug-ins that list it in `MacAmpPluginRequires` (a playlist can hold tens of
   thousands of entries).
 - `tracks`: every entry in playlist order, with the fields of `track` (`index` counts from 1, so `track.index` points
-  into it). Durations and titles fill in while MacAmp reads tags in the background, so the event comes again.
+  into it). API 1 includes legacy source locations; API 2 includes playlist metadata because `playlist.read` was
+  explicitly declared, while paths/URLs additionally require `track.file` / `track.stream-url`.
+  Durations and titles fill in while MacAmp reads tags in the background, so the event comes again.
 - Sent after `hello` / `track` / `state` / `volume`, in reply to `get`, and once changes settle: a burst of changes
   (adding a folder, tags being read) goes out as one event 0.5 s after its first change. It is always the whole list.
 
@@ -574,7 +585,8 @@ Every command may optionally include `"req"` (string ≤ 64 chars or integer) fo
 ```
 
 - `prepare` (capability `track.gain`): sent before a local file loads, only to plug-ins that list `track.gain` in
-  `MacAmpPluginRequires`. `url` is the file's path: a CUE track's whole file, the original of a converted file, a
+  `MacAmpPluginRequires`. This event includes the local file path needed to calculate gain, independently of
+  `track.file`. `url` is the file's path: a CUE track's whole file, the original of a converted file, a
   Subsonic track's cached copy. Streams get no `prepare`.
 - Answer every `prepare` with `gain` for the same `url`, `db` a number from -60 to 60; send `0` when you have nothing
   to say. MacAmp waits up to 0.3 s for all such plug-ins, so the track starts at its level, crossfades included. An
