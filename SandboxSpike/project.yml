@@ -38,8 +38,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/App.entitlements
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual
-        ENABLE_HARDENED_RUNTIME: YES
-        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: "MacAmp Sandbox Spike"
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
@@ -63,14 +63,14 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Service/Service.entitlements
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual
-        ENABLE_HARDENED_RUNTIME: YES
-        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: "YES"
+        GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: Service/Info.plist
         INSTALL_PATH: "$(LOCAL_LIBRARY_DIR)/XPCServices"
         MACH_O_TYPE: mh_execute
         PRODUCT_BUNDLE_IDENTIFIER: com.macamp.sandbox-spike.ResourceProbeService
         PRODUCT_NAME: "$(TARGET_NAME)"
-        SKIP_INSTALL: YES
+        SKIP_INSTALL: "YES"
         WRAPPER_EXTENSION: xpc
 
   SandboxProbeChild:
@@ -82,11 +82,11 @@ targets:
       base:
         CODE_SIGN_ENTITLEMENTS: Child/Child.entitlements
         CODE_SIGN_IDENTITY: "-"
-        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
         CODE_SIGN_STYLE: Manual
-        ENABLE_HARDENED_RUNTIME: YES
-        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: "YES"
+        GENERATE_INFOPLIST_FILE: "NO"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         PRODUCT_BUNDLE_IDENTIFIER: com.macamp.sandbox-spike.SandboxProbeChild
         PRODUCT_NAME: SandboxProbeChild
-        SKIP_INSTALL: YES
+        SKIP_INSTALL: "YES"
