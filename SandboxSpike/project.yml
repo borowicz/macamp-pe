@@ -1,6 +1,7 @@
 name: MacAmpSandboxSpike
 
 options:
+  minimumXcodeGenVersion: "2.46.0"
   projectFormat: xcode16_0
   deploymentTarget:
     macOS: "14.0"

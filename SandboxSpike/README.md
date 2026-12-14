@@ -6,7 +6,7 @@ This standalone XcodeGen project is a Stage 0 diagnostic harness. It does not mo
 
 - macOS 14 or later
 - Xcode 16 or later
-- XcodeGen (install with `brew install xcodegen`)
+- XcodeGen 2.46.0 or later (install with `brew install xcodegen`)
 
 `project.yml` is the source of truth. The generated `MacAmpSandboxSpike.xcodeproj` is intentionally ignored by Git to avoid committing generated project files and merge conflicts.
 
