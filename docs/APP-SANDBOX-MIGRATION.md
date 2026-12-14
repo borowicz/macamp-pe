@@ -229,7 +229,7 @@ Enable App Sandbox in Release only after all prior exit criteria pass. Verify cl
 
 - 13 Dec 2026: plan recorded on `feat/app-sandbox-architecture`, branched from `dev`.
 - 14 Dec 2026: made `SandboxSpike/project.yml` the source of truth for the three Stage 0 targets. XcodeGen 2.46.0 or later creates the local `.xcodeproj` on demand; the generated project is ignored by Git to avoid committing generated project files and merge conflicts.
-- 14 Dec 2026: pinned the minimum XcodeGen version in the spec and expanded the verification script with plist lint, XPC bundle identity/location checks and an exact two-entitlement allowlist for the child process.
+- 14 Dec 2026: pinned the minimum XcodeGen version in the spec and expanded the verification script with plist lint, XPC bundle identity/location checks and an exact two-entitlement allowlist for the child process. Disabled Xcode base entitlement injection on the inheriting child target because `com.apple.security.get-task-allow` is incompatible with `com.apple.security.inherit`.
 - 14 Dec 2026: defined the sandboxed SwiftUI app, restricted XPC service and inheriting child executable plus the embedded XPCServices/MacOS copy phases in the XcodeGen spec.
 - 13 Dec 2026: added per-target entitlements and local build/run/verification instructions in `SandboxSpike/README.md`. This is a standalone diagnostic harness; production MacAmp entitlements and plug-in execution are unchanged.
 - 13 Dec 2026: added a persistent app-scoped read-only bookmark test to the spike. It stores a bookmark in the app container, resolves it after relaunch, starts/stops the security-scoped URL, and refreshes stale bookmark data. The app-scope bookmarks entitlement is enabled only on the spike app.

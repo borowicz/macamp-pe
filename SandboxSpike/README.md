@@ -63,7 +63,7 @@ The persistent app-scoped bookmark is distinct from the temporary interprocess b
 - Inspect the signed entitlements with `codesign -d --entitlements :- <path>`.
 - The app should have App Sandbox, selected read-only access and app-scoped bookmarks.
 - The XPC service should be sandboxed and have neither network client nor network server entitlement.
-- The child should have App Sandbox and inheritance entitlements only.
+- The child should have only App Sandbox and inheritance entitlements. Base entitlement injection is disabled for this target because Xcode's `get-task-allow` conflicts with sandbox inheritance; this intentionally prevents attaching a debugger to the child under SIP.
 
 ## Results log
 
