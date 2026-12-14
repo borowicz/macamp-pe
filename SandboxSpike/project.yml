@@ -1,0 +1,90 @@
+name: MacAmpSandboxSpike
+
+options:
+  projectFormat: xcode16_0
+  deploymentTarget:
+    macOS: "14.0"
+
+settings:
+  base:
+    SDKROOT: macosx
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+fileGroups:
+  - App/App.entitlements
+  - Service/Info.plist
+  - Service/Service.entitlements
+  - Child/Child.entitlements
+  - README.md
+
+targets:
+  MacAmpSandboxSpike:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/main.swift
+      - path: Shared/ResourceProbeProtocol.swift
+    dependencies:
+      - target: ResourceProbeService
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/XPCServices
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "MacAmp Sandbox Spike"
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        PRODUCT_BUNDLE_IDENTIFIER: com.macamp.sandbox-spike
+        PRODUCT_NAME: "$(TARGET_NAME)"
+
+  ResourceProbeService:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: Service/main.swift
+      - path: Shared/ResourceProbeProtocol.swift
+    dependencies:
+      - target: SandboxProbeChild
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Service/Service.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Service/Info.plist
+        INSTALL_PATH: "$(LOCAL_LIBRARY_DIR)/XPCServices"
+        MACH_O_TYPE: mh_execute
+        PRODUCT_BUNDLE_IDENTIFIER: com.macamp.sandbox-spike.ResourceProbeService
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        SKIP_INSTALL: YES
+        WRAPPER_EXTENSION: xpc
+
+  SandboxProbeChild:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Child/main.swift
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Child/Child.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        PRODUCT_BUNDLE_IDENTIFIER: com.macamp.sandbox-spike.SandboxProbeChild
+        PRODUCT_NAME: SandboxProbeChild
+        SKIP_INSTALL: YES
