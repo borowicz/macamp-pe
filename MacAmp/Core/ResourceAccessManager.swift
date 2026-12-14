@@ -53,7 +53,6 @@ public final class JSONResourceGrantStore: ResourceGrantStore {
         let directory = fileURL.deletingLastPathComponent()
         try manager.createDirectory(at: directory, withIntermediateDirectories: true,
                                     attributes: [.posixPermissions: 0o700])
-        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         try JSONEncoder().encode(grants).write(to: fileURL, options: .atomic)
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
     }

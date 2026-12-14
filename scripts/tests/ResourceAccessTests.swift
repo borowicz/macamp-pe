@@ -51,9 +51,15 @@ func resourceAccessTests() {
                                    kind: .directory, accessMode: .readOnly,
                                    createdAt: Date(timeIntervalSince1970: 10),
                                    updatedAt: Date(timeIntervalSince1970: 20))
+        let parentAttributesBefore = try! FileManager.default.attributesOfItem(atPath: jsonURL.deletingLastPathComponent().path)
+        let parentModeBefore = parentAttributesBefore[.posixPermissions] as? NSNumber
         let jsonStore = JSONResourceGrantStore(fileURL: jsonURL)
         try! jsonStore.save([sample])
         assertEqual(try! jsonStore.load(), [sample], "Grant JSON round-trips")
+        let fileAttributes = try! FileManager.default.attributesOfItem(atPath: jsonURL.path)
+        assertEqual((fileAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600, "Grant file is private")
+        let parentAttributesAfter = try! FileManager.default.attributesOfItem(atPath: jsonURL.deletingLastPathComponent().path)
+        assertEqual(parentAttributesAfter[.posixPermissions] as? NSNumber, parentModeBefore, "Store does not change its parent directory permissions")
 
         let store = FakeResourceGrantStore()
         let bookmarking = FakeResourceBookmarking()
