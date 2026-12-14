@@ -11,6 +11,7 @@
 		AA6CEB4C05DBFB5A7397E866 /* ObjCExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = AA6886CEEE22F05C6A87875A /* ObjCExceptionCatcher.m */; settings = {COMPILER_FLAGS = "-fobjc-arc-exceptions"; }; };
 		B5AB9B10CB55F59D4EF3548A /* Plugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD621A59E72B867B0B60EE3B /* Plugins.swift */; };
 		04D57F1A59D648DABA20C2A1 /* StagedFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB95E420575482B8C525BE7 /* StagedFile.swift */; };
+		AA134BD26233A051C79F311D /* ResourceAccessManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAA2B4EC121E3E5CBABB7ACF /* ResourceAccessManager.swift */; };
 		B2376188569563E98DD4553D /* VideoTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF61533853BFB65F3F708AFB /* VideoTracks.swift */; };
 		5759A2D28D830FC80ADBC870 /* PlayerCoordinator+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */; };
 		14AA637B7FB36592A71009CB /* BrowserController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4699A0505A4A72CA1CF64C49 /* BrowserController.swift */; };
@@ -179,6 +180,7 @@
 /* Begin PBXFileReference section */
 		AD621A59E72B867B0B60EE3B /* Plugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins.swift; sourceTree = "<group>"; };
 		BCB95E420575482B8C525BE7 /* StagedFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagedFile.swift; sourceTree = "<group>"; };
+		AAA2B4EC121E3E5CBABB7ACF /* ResourceAccessManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceAccessManager.swift; sourceTree = "<group>"; };
 		EF61533853BFB65F3F708AFB /* VideoTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTracks.swift; sourceTree = "<group>"; };
 		D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator+Media.swift"; sourceTree = "<group>"; };
 		4699A0505A4A72CA1CF64C49 /* BrowserController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserController.swift; sourceTree = "<group>"; };
@@ -461,6 +463,7 @@
 			children = (
 				AD621A59E72B867B0B60EE3B /* Plugins.swift */,
 				BCB95E420575482B8C525BE7 /* StagedFile.swift */,
+				AAA2B4EC121E3E5CBABB7ACF /* ResourceAccessManager.swift */,
 				D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */,
 				E8357566370DCD4D3E989A3F /* PlayerCoordinator+Library.swift */,
 				106F2C4F7072FBC87E9E972E /* PlayerCoordinator+AlbumArt.swift */,
@@ -898,6 +901,7 @@
 			files = (
 				B5AB9B10CB55F59D4EF3548A /* Plugins.swift in Sources */,
 				04D57F1A59D648DABA20C2A1 /* StagedFile.swift in Sources */,
+				AA134BD26233A051C79F311D /* ResourceAccessManager.swift in Sources */,
 				B2376188569563E98DD4553D /* VideoTracks.swift in Sources */,
 				5759A2D28D830FC80ADBC870 /* PlayerCoordinator+Media.swift in Sources */,
 				14AA637B7FB36592A71009CB /* BrowserController.swift in Sources */,

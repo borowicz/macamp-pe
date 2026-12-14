@@ -1,0 +1,213 @@
+import Foundation
+
+public enum ResourceAccessMode: String, Codable {
+    case readOnly
+    case readWrite
+}
+
+public enum ResourceKind: String, Codable {
+    case file
+    case directory
+}
+
+public struct ResourceGrant: Codable, Equatable, Identifiable {
+    public let id: UUID
+    public let bookmarkData: Data
+    public let displayName: String
+    public let kind: ResourceKind
+    public let accessMode: ResourceAccessMode
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    init(id: UUID = UUID(), bookmarkData: Data, displayName: String, kind: ResourceKind,
+         accessMode: ResourceAccessMode, createdAt: Date = Date(), updatedAt: Date = Date()) {
+        self.id = id
+        self.bookmarkData = bookmarkData
+        self.displayName = displayName
+        self.kind = kind
+        self.accessMode = accessMode
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public protocol ResourceGrantStore {
+    func load() throws -> [ResourceGrant]
+    func save(_ grants: [ResourceGrant]) throws
+}
+
+public final class JSONResourceGrantStore: ResourceGrantStore {
+    public let fileURL: URL
+
+    public init(fileURL: URL? = nil) {
+        self.fileURL = fileURL ?? PersistenceManager.shared.baseDir.appendingPathComponent("resource-grants.json")
+    }
+
+    public func load() throws -> [ResourceGrant] {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
+        return try JSONDecoder().decode([ResourceGrant].self, from: Data(contentsOf: fileURL))
+    }
+
+    public func save(_ grants: [ResourceGrant]) throws {
+        let manager = FileManager.default
+        let directory = fileURL.deletingLastPathComponent()
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        try JSONEncoder().encode(grants).write(to: fileURL, options: .atomic)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+}
+
+public protocol ResourceBookmarking {
+    func makeBookmark(for url: URL, accessMode: ResourceAccessMode) throws -> Data
+    func resolveBookmark(_ data: Data) throws -> (url: URL, isStale: Bool)
+    func startAccessing(_ url: URL) -> Bool
+    func stopAccessing(_ url: URL)
+}
+
+public struct SecurityScopedResourceBookmarking: ResourceBookmarking {
+    public init() {}
+
+    public func makeBookmark(for url: URL, accessMode: ResourceAccessMode) throws -> Data {
+        var options: URL.BookmarkCreationOptions = [.withSecurityScope]
+        if accessMode == .readOnly { options.insert(.securityScopeAllowOnlyReadAccess) }
+        return try url.bookmarkData(options: options, includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    public func resolveBookmark(_ data: Data) throws -> (url: URL, isStale: Bool) {
+        var isStale = false
+        let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope],
+                          relativeTo: nil, bookmarkDataIsStale: &isStale)
+        return (url, isStale)
+    }
+
+    public func startAccessing(_ url: URL) -> Bool { url.startAccessingSecurityScopedResource() }
+    public func stopAccessing(_ url: URL) { url.stopAccessingSecurityScopedResource() }
+}
+
+public final class ScopedAccessLease {
+    public let url: URL
+    public let accessMode: ResourceAccessMode
+    private let lock = NSLock()
+    private var isClosed = false
+    private let stopAccessing: (URL) -> Void
+
+    fileprivate init(url: URL, accessMode: ResourceAccessMode, stopAccessing: @escaping (URL) -> Void) {
+        self.url = url
+        self.accessMode = accessMode
+        self.stopAccessing = stopAccessing
+    }
+
+    public func close() {
+        lock.lock()
+        let shouldStop = !isClosed
+        isClosed = true
+        lock.unlock()
+        if shouldStop { stopAccessing(url) }
+    }
+
+    deinit { close() }
+}
+
+public enum ResourceAccessError: LocalizedError {
+    case fileURLRequired
+    case grantNotFound(UUID)
+    case accessDenied(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .fileURLRequired:
+            return "A local file URL is required."
+        case .grantNotFound(let id):
+            return "The saved resource grant \(id.uuidString) no longer exists."
+        case .accessDenied(let name):
+            return "MacAmp no longer has permission to access \(name). Choose it again to restore access."
+        }
+    }
+}
+
+/// Central owner of app-scoped bookmarks. remember() requires a URL already authorized by the caller.
+@MainActor
+public final class ResourceAccessManager {
+    private let store: ResourceGrantStore
+    private let bookmarking: ResourceBookmarking
+    private var grantsByID: [UUID: ResourceGrant]
+
+    public var grants: [ResourceGrant] {
+        grantsByID.values.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    public init(store: ResourceGrantStore = JSONResourceGrantStore(),
+                bookmarking: ResourceBookmarking = SecurityScopedResourceBookmarking()) throws {
+        self.store = store
+        self.bookmarking = bookmarking
+        var loaded: [UUID: ResourceGrant] = [:]
+        for grant in try store.load() { loaded[grant.id] = grant }
+        grantsByID = loaded
+    }
+
+    /// The URL must remain authorized while the persistent bookmark is created (e.g. an open-panel lease).
+    public func remember(_ url: URL, kind: ResourceKind,
+                         accessMode: ResourceAccessMode = .readOnly) throws -> ResourceGrant {
+        guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        let data = try bookmarking.makeBookmark(for: url, accessMode: accessMode)
+        let grant = ResourceGrant(bookmarkData: data, displayName: url.lastPathComponent,
+                                  kind: kind, accessMode: accessMode)
+        var updated = grants
+        updated.append(grant)
+        try store.save(updated)
+        grantsByID[grant.id] = grant
+        return grant
+    }
+
+    public func acquire(_ id: UUID) throws -> ScopedAccessLease {
+        guard let grant = grantsByID[id] else { throw ResourceAccessError.grantNotFound(id) }
+        let resolved = try bookmarking.resolveBookmark(grant.bookmarkData)
+        guard resolved.url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        guard bookmarking.startAccessing(resolved.url) else {
+            throw ResourceAccessError.accessDenied(grant.displayName)
+        }
+
+        let lease = ScopedAccessLease(url: resolved.url, accessMode: grant.accessMode) { [bookmarking] url in
+            bookmarking.stopAccessing(url)
+        }
+        do {
+            if resolved.isStale {
+                let refreshedData = try bookmarking.makeBookmark(for: resolved.url, accessMode: grant.accessMode)
+                let refreshed = ResourceGrant(id: grant.id, bookmarkData: refreshedData,
+                                               displayName: grant.displayName, kind: grant.kind,
+                                               accessMode: grant.accessMode, createdAt: grant.createdAt,
+                                               updatedAt: Date())
+                try store.save(grants.map { $0.id == id ? refreshed : $0 })
+                grantsByID[id] = refreshed
+            }
+            return lease
+        } catch {
+            lease.close()
+            throw error
+        }
+    }
+
+    /// NSOpenPanel/NSSavePanel already starts a temporary scope. This lease only balances it with stopAccessing.
+    /// Do not use for arbitrary URLs or drag-and-drop sources without their own scope contract.
+    public func adoptOpenPanelURL(_ url: URL,
+                                  accessMode: ResourceAccessMode = .readOnly) throws -> ScopedAccessLease {
+        guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        return ScopedAccessLease(url: url, accessMode: accessMode) { [bookmarking] url in
+            bookmarking.stopAccessing(url)
+        }
+    }
+
+    public func revoke(_ id: UUID) throws {
+        guard grantsByID[id] != nil else { throw ResourceAccessError.grantNotFound(id) }
+        try store.save(grants.filter { $0.id != id })
+        grantsByID.removeValue(forKey: id)
+    }
+
+    public func withAccess<T>(to id: UUID, perform: (URL) throws -> T) throws -> T {
+        let lease = try acquire(id)
+        defer { lease.close() }
+        return try perform(lease.url)
+    }
+}

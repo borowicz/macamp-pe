@@ -1,0 +1,118 @@
+import Foundation
+@testable import MacAmp
+
+private final class FakeResourceGrantStore: ResourceGrantStore {
+    var savedGrants: [ResourceGrant]
+    private(set) var saveCount = 0
+
+    init(grants: [ResourceGrant] = []) { savedGrants = grants }
+    func load() throws -> [ResourceGrant] { savedGrants }
+    func save(_ grants: [ResourceGrant]) throws {
+        savedGrants = grants
+        saveCount += 1
+    }
+}
+
+private final class FakeResourceBookmarking: ResourceBookmarking {
+    private var urlsByBookmark: [Data: URL] = [:]
+    private var nextBookmark = 0
+    var stale = false
+    var canStartAccessing = true
+    private(set) var createdModes: [ResourceAccessMode] = []
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+
+    func makeBookmark(for url: URL, accessMode: ResourceAccessMode) throws -> Data {
+        nextBookmark += 1
+        createdModes.append(accessMode)
+        let data = Data("bookmark-\(nextBookmark)".utf8)
+        urlsByBookmark[data] = url
+        return data
+    }
+    func resolveBookmark(_ data: Data) throws -> (url: URL, isStale: Bool) {
+        guard let url = urlsByBookmark[data] else { throw CocoaError(.fileNoSuchFile) }
+        return (url, stale)
+    }
+    func startAccessing(_ url: URL) -> Bool {
+        startCount += 1
+        return canStartAccessing
+    }
+    func stopAccessing(_ url: URL) { stopCount += 1 }
+}
+
+func resourceAccessTests() {
+    testGroup("Resource Access Layer") {
+        let sourceURL = URL(fileURLWithPath: "/tmp/MacAmp-Test-Music", isDirectory: true)
+        let jsonURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacAmp-ResourceGrants-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: jsonURL) }
+
+        let sample = ResourceGrant(bookmarkData: Data([0, 1, 2]), displayName: "Music",
+                                   kind: .directory, accessMode: .readOnly,
+                                   createdAt: Date(timeIntervalSince1970: 10),
+                                   updatedAt: Date(timeIntervalSince1970: 20))
+        let jsonStore = JSONResourceGrantStore(fileURL: jsonURL)
+        try! jsonStore.save([sample])
+        assertEqual(try! jsonStore.load(), [sample], "Grant JSON round-trips")
+
+        let store = FakeResourceGrantStore()
+        let bookmarking = FakeResourceBookmarking()
+        let manager = try! ResourceAccessManager(store: store, bookmarking: bookmarking)
+        let readOnly = try! manager.remember(sourceURL, kind: .directory)
+        let readWrite = try! manager.remember(URL(fileURLWithPath: "/tmp/MacAmp-Test-Output"),
+                                              kind: .file, accessMode: .readWrite)
+        assertEqual(readOnly.accessMode, .readOnly, "Read-only is the default")
+        assertEqual(readWrite.accessMode, .readWrite, "Write access is explicit")
+        assertEqual(bookmarking.createdModes, [.readOnly, .readWrite], "Bookmark options follow access mode")
+        assertEqual(store.savedGrants.count, 2, "New grants are stored")
+
+        do {
+            let _: String = try manager.withAccess(to: readOnly.id) { _ -> String in throw CancellationError() }
+            assertTrue(false, "The operation must propagate cancellation")
+        } catch is CancellationError {
+            assertEqual(bookmarking.startCount, 1, "The grant starts once")
+            assertEqual(bookmarking.stopCount, 1, "The scope closes on error")
+        } catch {
+            assertTrue(false, "Unexpected error: \(error)")
+        }
+
+        bookmarking.stale = true
+        let originalData = manager.grants.first { $0.id == readOnly.id }!.bookmarkData
+        let lease = try! manager.acquire(readOnly.id)
+        let refreshed = manager.grants.first { $0.id == readOnly.id }!
+        assertTrue(refreshed.bookmarkData != originalData, "Stale bookmark data is replaced")
+        assertEqual(bookmarking.createdModes.last, Optional(.readOnly), "Refresh preserves read-only mode")
+        lease.close()
+        assertEqual(bookmarking.stopCount, 2, "The lease releases the scope")
+
+        bookmarking.stale = false
+        bookmarking.canStartAccessing = false
+        do {
+            _ = try manager.acquire(readWrite.id)
+            assertTrue(false, "Access denial must be reported")
+        } catch ResourceAccessError.accessDenied(let name) {
+            assertEqual(name, "MacAmp-Test-Output", "The denied resource is identified")
+            assertEqual(bookmarking.stopCount, 2, "A failed start is not stopped")
+        } catch {
+            assertTrue(false, "Unexpected error: \(error)")
+        }
+
+        try! manager.revoke(readWrite.id)
+        do {
+            _ = try manager.acquire(readWrite.id)
+            assertTrue(false, "A revoked grant cannot be acquired")
+        } catch ResourceAccessError.grantNotFound(let id) {
+            assertEqual(id, readWrite.id, "The missing grant ID is reported")
+        } catch {
+            assertTrue(false, "Unexpected error: \(error)")
+        }
+        assertEqual(manager.grants.count, 1, "Only the retained grant remains")
+
+        bookmarking.canStartAccessing = true
+        let panelLease = try! manager.adoptOpenPanelURL(sourceURL)
+        assertEqual(bookmarking.startCount, 3, "Panel scope is not started twice")
+        panelLease.close()
+        panelLease.close()
+        assertEqual(bookmarking.stopCount, 3, "Panel scope is stopped once")
+    }
+}
