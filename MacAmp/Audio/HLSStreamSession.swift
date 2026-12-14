@@ -35,6 +35,8 @@ public final class HLSStreamSession: RadioStreamSession {
     static let liveEdgeSegments = 3
     /// Content-Type that makes the engine hand the stream to AVPlayer
     static let fallbackContentType = "application/vnd.apple.mpegurl"
+    /// Audio-only radio segments should be small; reject oversized responses rather than buffering them unbounded.
+    static let maxSegmentBytes = 16 << 20
 
     public init(url: URL) { playlistURL = url }
     deinit { task?.cancel() }
@@ -64,7 +66,7 @@ public final class HLSStreamSession: RadioStreamSession {
                 let first = playlist.mediaSequence
                 let start = max(first, next ?? (playlist.isEnded ? first : first + playlist.segments.count - Self.liveEdgeSegments))
                 for (offset, segment) in playlist.segments.enumerated() where first + offset >= start {
-                    guard let audio = HLSSegment.audio(from: try await data(segment)) else { return handOver() }
+                    guard let audio = HLSSegment.audio(from: try await data(segment, maximumBytes: Self.maxSegmentBytes)) else { return handOver() }
                     try Task.checkCancellation()
                     if contentType == nil { contentType = audio.contentType }
                     onAudioData?(audio.bytes)
@@ -88,19 +90,21 @@ public final class HLSStreamSession: RadioStreamSession {
         onAudioData?(Data())
     }
 
-    private func data(_ url: URL) async throws -> Data {
+    private func data(_ url: URL, maximumBytes: Int) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue(AppConstants.App.streamUserAgent, forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await MacAmpNetwork.session.data(for: request)
+        let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: maximumBytes)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
         }
         return data
     }
 
-    private func text(_ url: URL) async throws -> String { TextEncoding.decode(try await data(url)) }
+    private func text(_ url: URL) async throws -> String {
+        TextEncoding.decode(try await data(url, maximumBytes: MacAmpNetwork.maxPlaylistBytes))
+    }
 }
 
 /// An HLS playlist: a master one (variants, audio renditions) or a media one (segments)

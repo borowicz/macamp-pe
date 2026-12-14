@@ -189,7 +189,7 @@ public enum UpdateChecker {
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { _ in
             do { try UpdateInstaller.start(update, replacing: app, relaunch: false) }
-            catch { NSLog("MacAmp update not installed: \(error.localizedDescription)") }
+            catch { NSLog("MacAmp update installation failed") }
         }
     }
 
@@ -200,7 +200,9 @@ public enum UpdateChecker {
         var reportsErrors = manual, downloading = false
         do {
             if MacAmpNetwork.isOffline { throw MacAmpNetwork.offlineError }
-            let (data, response) = try await MacAmpNetwork.session.data(from: AppConstants.App.latestRelease)
+            var request = URLRequest(url: AppConstants.App.latestRelease)
+            request.timeoutInterval = 15
+            let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: 2 << 20)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             persistence.state.lastUpdateCheck = Date()
             persistence.scheduleSave()

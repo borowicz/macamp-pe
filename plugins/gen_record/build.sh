@@ -36,13 +36,13 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
     <key>MacAmpPluginTitle</key><string>MacAmp Radio Recorder $VERSION [gen_record]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
+    <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <!-- Most stations stream over plain http, which App Transport Security blocks by default -->
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
     <key>MacAmpPluginRequires</key>
-    <array><string>settings</string></array>
+    <array><string>settings</string><string>track.stream-url</string><string>track.metadata</string></array>
     <key>MacAmpPluginSettings</key>
     <array>
         <dict>

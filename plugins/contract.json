@@ -3,36 +3,123 @@
   "macAmpVersion": "0.13",
   "supportedGeneralAPI": {
     "min": 1,
-    "max": 1
+    "max": 2
   },
   "manifest": {
     "common": {
-      "CFBundleIdentifier": { "type": "string", "required": false, "rule": "Reverse-DNS plug-in identifier; defaults to bundle basename" },
-      "CFBundleShortVersionString": { "type": "string", "required": false, "rule": "Human-readable version shown in About" },
-      "MacAmpPluginKind": { "type": "string", "required": true, "enum": ["general", "dsp", "converter", "avs-presets", "milkdrop-presets", "skins"] },
-      "MacAmpPluginTitle": { "type": "string", "required": false, "rule": "Display title shown in Preferences; defaults to bundle basename" }
+      "CFBundleIdentifier": {
+        "type": "string",
+        "required": false,
+        "rule": "Reverse-DNS plug-in identifier; defaults to bundle basename"
+      },
+      "CFBundleShortVersionString": {
+        "type": "string",
+        "required": false,
+        "rule": "Human-readable version shown in About"
+      },
+      "MacAmpPluginKind": {
+        "type": "string",
+        "required": true,
+        "enum": [
+          "general",
+          "dsp",
+          "converter",
+          "avs-presets",
+          "milkdrop-presets",
+          "skins"
+        ]
+      },
+      "MacAmpPluginTitle": {
+        "type": "string",
+        "required": false,
+        "rule": "Display title shown in Preferences; defaults to bundle basename"
+      }
     },
     "kinds": {
       "general": {
-        "MacAmpPluginTool": { "type": "string", "required": true, "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'" },
-        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer MacAmp'" },
-        "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Whether the process accesses the network; shown during install and in About" },
-        "MacAmpPluginRequires": { "type": "array<string>", "required": false, "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible" },
-        "MacAmpPluginSettings": { "type": "array<object>", "required": false, "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique" }
+        "MacAmpPluginTool": {
+          "type": "string",
+          "required": true,
+          "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'"
+        },
+        "MacAmpPluginAPI": {
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "rule": "API 1 preserves legacy full source locations; API 2 shares local paths and HTTP(S) source URLs only with the matching declared capabilities; higher values install as 'needs a newer MacAmp'"
+        },
+        "MacAmpPluginNetwork": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "rule": "Informational declaration shown during install and in About; not enforced because plug-ins run unsandboxed"
+        },
+        "MacAmpPluginRequires": {
+          "type": "array<string>",
+          "required": false,
+          "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible"
+        },
+        "MacAmpPluginSettings": {
+          "type": "array<object>",
+          "required": false,
+          "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique"
+        }
       },
       "dsp": {
-        "MacAmpPluginTool": { "type": "string", "required": true, "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'" },
-        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer MacAmp'" },
-        "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Whether the process accesses the network; shown during install and in About" },
-        "MacAmpPluginRequires": { "type": "array<string>", "required": false, "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible" },
-        "MacAmpPluginSettings": { "type": "array<object>", "required": false, "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique" }
+        "MacAmpPluginTool": {
+          "type": "string",
+          "required": true,
+          "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'"
+        },
+        "MacAmpPluginAPI": {
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "rule": "API 1 preserves legacy full source locations; API 2 shares local paths and HTTP(S) source URLs only with the matching declared capabilities; higher values install as 'needs a newer MacAmp'"
+        },
+        "MacAmpPluginNetwork": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "rule": "Informational declaration shown during install and in About; not enforced because plug-ins run unsandboxed"
+        },
+        "MacAmpPluginRequires": {
+          "type": "array<string>",
+          "required": false,
+          "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible"
+        },
+        "MacAmpPluginSettings": {
+          "type": "array<object>",
+          "required": false,
+          "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique"
+        }
       },
       "converter": {
-        "MacAmpPluginRenderer": { "type": "string", "required": false, "rule": "Executable filename in Contents/MacOS (no '/'); if omitted, Contents/MacOS/ffmpeg and ffprobe are required" },
-        "MacAmpPluginAudioExtensions": { "type": "array<string>", "required": false, "rule": "Lowercase audio file extensions without leading dot" },
-        "MacAmpPluginVideoExtensions": { "type": "array<string>", "required": false, "rule": "Lowercase video file extensions without leading dot" },
-        "MacAmpPluginEncoders": { "type": "array<string>", "required": false, "rule": "Output formats supported by bundled ffmpeg (e.g. ogg, mp3) for CD Ripping and Disk Writer" },
-        "MacAmpPluginTrackExtensions": { "type": "array<string>", "required": false, "rule": "Multi-song extensions where renderer --info returns tracks=N and accepts --track N" }
+        "MacAmpPluginRenderer": {
+          "type": "string",
+          "required": false,
+          "rule": "Executable filename in Contents/MacOS (no '/'); if omitted, Contents/MacOS/ffmpeg and ffprobe are required"
+        },
+        "MacAmpPluginAudioExtensions": {
+          "type": "array<string>",
+          "required": false,
+          "rule": "Lowercase audio file extensions without leading dot"
+        },
+        "MacAmpPluginVideoExtensions": {
+          "type": "array<string>",
+          "required": false,
+          "rule": "Lowercase video file extensions without leading dot"
+        },
+        "MacAmpPluginEncoders": {
+          "type": "array<string>",
+          "required": false,
+          "rule": "Output formats supported by bundled ffmpeg (e.g. ogg, mp3) for CD Ripping and Disk Writer"
+        },
+        "MacAmpPluginTrackExtensions": {
+          "type": "array<string>",
+          "required": false,
+          "rule": "Multi-song extensions where renderer --info returns tracks=N and accepts --track N"
+        }
       },
       "avs-presets": {
         "resources": "Preset folders under Contents/Resources containing .avs files"
@@ -48,58 +135,295 @@
   "settingTypes": {
     "checkbox": {
       "valueType": "boolean",
-      "requiredKeys": ["key", "title", "type", "default"]
+      "requiredKeys": [
+        "key",
+        "title",
+        "type",
+        "default"
+      ]
     },
     "text": {
       "valueType": "string",
-      "requiredKeys": ["key", "title", "type", "default"]
+      "requiredKeys": [
+        "key",
+        "title",
+        "type",
+        "default"
+      ]
     },
     "choice": {
       "valueType": "string",
-      "requiredKeys": ["key", "title", "type", "default", "choices"],
+      "requiredKeys": [
+        "key",
+        "title",
+        "type",
+        "default",
+        "choices"
+      ],
       "rule": "choices must be a non-empty array of strings containing default"
     },
     "number": {
       "valueType": "integer",
-      "requiredKeys": ["key", "title", "type", "min", "max", "default"],
+      "requiredKeys": [
+        "key",
+        "title",
+        "type",
+        "min",
+        "max",
+        "default"
+      ],
       "rule": "min, max, and default must be integers with min <= default <= max"
     },
     "qr": {
       "valueType": "string",
-      "requiredKeys": ["key", "title", "type", "default"],
+      "requiredKeys": [
+        "key",
+        "title",
+        "type",
+        "default"
+      ],
       "capability": "settings.qr",
       "rule": "Read-only for the user: the plug-in sets it with the setting command; Configure shows it while the plug-in is enabled, as selectable text, with a QR code when it is a link (contains ://)"
     }
   },
   "capabilities": [
-    { "name": "player", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "settings", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "settings.number", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "cache", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "track.file", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "errors", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "window", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "window.lines", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "notify", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "track.gain", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "playlist.read", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "settings.qr", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "player.options", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "player.eq", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "skin.colors", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "audio.process", "status": "stable", "kinds": ["dsp"] },
-    { "name": "window.skin", "status": "stable", "kinds": ["general", "dsp"] },
-    { "name": "window.controls", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "window.assets", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "window.surface", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "window.frame.none", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "window.resize", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "menu.items", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "audio.tap", "status": "planned", "kinds": ["dsp"] },
-    { "name": "audio.mix", "status": "planned", "kinds": ["dsp"] },
-    { "name": "vis.data", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "playlist.edit", "status": "planned", "kinds": ["general", "dsp"] },
-    { "name": "hotkeys", "status": "planned", "kinds": ["general", "dsp"] }
+    {
+      "name": "player",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "track.metadata",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "settings",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "settings.number",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "cache",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "track.file",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "track.stream-url",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "errors",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.lines",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "notify",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "track.gain",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "playlist.read",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "settings.qr",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "player.options",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "player.eq",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "skin.colors",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "audio.process",
+      "status": "stable",
+      "kinds": [
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.skin",
+      "status": "stable",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.controls",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.assets",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.surface",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.frame.none",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "window.resize",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "menu.items",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "audio.tap",
+      "status": "planned",
+      "kinds": [
+        "dsp"
+      ]
+    },
+    {
+      "name": "audio.mix",
+      "status": "planned",
+      "kinds": [
+        "dsp"
+      ]
+    },
+    {
+      "name": "vis.data",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "playlist.edit",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    },
+    {
+      "name": "hotkeys",
+      "status": "planned",
+      "kinds": [
+        "general",
+        "dsp"
+      ]
+    }
   ],
   "reservedCommands": [
     "window_controls",
@@ -109,8 +433,13 @@
     "menu"
   ],
   "windowContents": {
-    "supported": ["lines"],
-    "planned": ["controls", "surface"]
+    "supported": [
+      "lines"
+    ],
+    "planned": [
+      "controls",
+      "surface"
+    ]
   },
   "errorCodes": [
     "unknown_command",
@@ -153,141 +482,347 @@
     "hello": {
       "capability": "player",
       "fields": {
-        "api": { "type": "integer", "required": true },
-        "version": { "type": "string", "required": true },
-        "offline": { "type": "boolean", "required": true },
-        "settings": { "type": "object", "required": true },
-        "supports": { "type": "array<string>", "required": true },
-        "cache": { "type": "string", "required": true, "capability": "cache" }
+        "api": {
+          "type": "integer",
+          "required": true
+        },
+        "version": {
+          "type": "string",
+          "required": true
+        },
+        "offline": {
+          "type": "boolean",
+          "required": true
+        },
+        "settings": {
+          "type": "object",
+          "required": true
+        },
+        "supports": {
+          "type": "array<string>",
+          "required": true
+        },
+        "cache": {
+          "type": "string",
+          "required": false,
+          "capability": "cache",
+          "rule": "API 1 always receives the path; API 2 receives it only with the cache capability."
+        }
       }
     },
     "track": {
-      "capability": "player",
+      "capability": "track.metadata",
       "fields": {
-        "url": { "type": "string", "required": true },
-        "title": { "type": "string", "required": true },
-        "artist": { "type": "string", "required": true },
-        "album": { "type": "string", "required": false },
-        "duration": { "type": "number", "required": true },
-        "index": { "type": "integer", "required": true, "min": 1 },
-        "stream": { "type": "boolean", "required": true },
-        "file": { "type": "string", "required": false, "capability": "track.file" },
-        "bitrate": { "type": "integer", "required": false, "min": 1, "rule": "kbps of the loaded track, as the main window shows it; a stream may send track again when it changes" },
-        "sampleRate": { "type": "integer", "required": false, "min": 1, "rule": "Hz of the loaded track (a stream: the kHz its server announced, times 1000)" },
-        "channels": { "type": "integer", "required": false, "min": 1, "rule": "1 mono, 2 stereo; the format fields come only while this track is the loaded one" }
+        "url": {
+          "type": "string",
+          "required": false,
+          "rule": "API 1 always includes the full path or source URL. API 2 includes a local path only with track.file and an HTTP(S) source URL only with track.stream-url; otherwise the field is absent."
+        },
+        "title": {
+          "type": "string",
+          "required": true
+        },
+        "artist": {
+          "type": "string",
+          "required": true
+        },
+        "album": {
+          "type": "string",
+          "required": false
+        },
+        "duration": {
+          "type": "number",
+          "required": true
+        },
+        "index": {
+          "type": "integer",
+          "required": true,
+          "min": 1
+        },
+        "stream": {
+          "type": "boolean",
+          "required": true
+        },
+        "file": {
+          "type": "string",
+          "required": false,
+          "capability": "track.file"
+        },
+        "bitrate": {
+          "type": "integer",
+          "required": false,
+          "min": 1,
+          "rule": "kbps of the loaded track, as the main window shows it; a stream may send track again when it changes"
+        },
+        "sampleRate": {
+          "type": "integer",
+          "required": false,
+          "min": 1,
+          "rule": "Hz of the loaded track (a stream: the kHz its server announced, times 1000)"
+        },
+        "channels": {
+          "type": "integer",
+          "required": false,
+          "min": 1,
+          "rule": "1 mono, 2 stereo; the format fields come only while this track is the loaded one"
+        }
       }
     },
     "state": {
       "capability": "player",
       "fields": {
-        "state": { "type": "string", "required": true, "enum": ["playing", "paused", "stopped"] },
-        "position": { "type": "number", "required": true, "min": 0 }
+        "state": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "playing",
+            "paused",
+            "stopped"
+          ]
+        },
+        "position": {
+          "type": "number",
+          "required": true,
+          "min": 0
+        }
       }
     },
     "seek": {
       "capability": "player",
       "fields": {
-        "position": { "type": "number", "required": true, "min": 0 }
+        "position": {
+          "type": "number",
+          "required": true,
+          "min": 0
+        }
       }
     },
     "volume": {
       "capability": "player",
       "fields": {
-        "value": { "type": "integer", "required": true, "min": 0, "max": 100 }
+        "value": {
+          "type": "integer",
+          "required": true,
+          "min": 0,
+          "max": 100
+        }
       }
     },
     "settings": {
       "capability": "player",
       "fields": {
-        "offline": { "type": "boolean", "required": true },
-        "settings": { "type": "object", "required": true }
+        "offline": {
+          "type": "boolean",
+          "required": true
+        },
+        "settings": {
+          "type": "object",
+          "required": true
+        }
       }
     },
     "error": {
       "capability": "errors",
       "fields": {
-        "cmd": { "type": "string", "required": false },
-        "req": { "type": "string|integer", "required": false, "maxLength": 64 },
-        "code": { "type": "string", "required": true, "enum": ["unknown_command", "unsupported", "invalid", "not_found", "limit", "denied"] },
-        "message": { "type": "string", "required": true }
+        "cmd": {
+          "type": "string",
+          "required": false
+        },
+        "req": {
+          "type": "string|integer",
+          "required": false,
+          "maxLength": 64
+        },
+        "code": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "unknown_command",
+            "unsupported",
+            "invalid",
+            "not_found",
+            "limit",
+            "denied"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "required": true
+        }
       }
     },
     "window_shown": {
       "capability": "window",
       "fields": {
-        "window": { "type": "string", "required": true }
+        "window": {
+          "type": "string",
+          "required": true
+        }
       }
     },
     "window_hidden": {
       "capability": "window",
       "fields": {
-        "window": { "type": "string", "required": true }
+        "window": {
+          "type": "string",
+          "required": true
+        }
       }
     },
     "window_click": {
       "capability": "window.lines",
       "fields": {
-        "window": { "type": "string", "required": true },
-        "line": { "type": "integer", "required": true, "min": 0 }
+        "window": {
+          "type": "string",
+          "required": true
+        },
+        "line": {
+          "type": "integer",
+          "required": true,
+          "min": 0
+        }
       }
     },
     "prepare": {
       "capability": "track.gain",
       "rule": "Sent before a local file loads, only to plug-ins that list track.gain in MacAmpPluginRequires; MacAmp waits up to prepareTimeoutSeconds for their gain answers. Also sent without waiting for the local file expected next when a track starts",
       "fields": {
-        "url": { "type": "string", "required": true, "rule": "Path of the local file (a CUE track's whole file; the original of a converted file)" }
+        "url": {
+          "type": "string",
+          "required": true,
+          "rule": "Path of the local file (a CUE track's whole file; the original of a converted file)"
+        }
       }
     },
     "playlist": {
       "capability": "playlist.read",
       "rule": "Sent only to plug-ins that list playlist.read in MacAmpPluginRequires: when they start, on get, and once changes to the playlist settle (playlistDelaySeconds after the first of a burst)",
       "fields": {
-        "tracks": { "type": "array<object>", "required": true, "rule": "Every entry in playlist order, each with the fields of the track event (url, title, artist, duration, index from 1, stream, file)" }
+        "tracks": {
+          "type": "array<object>",
+          "required": true,
+          "rule": "Every entry in playlist order, each with track metadata. API 1 includes full source locations; API 2 includes local paths only with track.file and HTTP(S) source URLs only with track.stream-url."
+        }
       }
     },
     "options": {
       "capability": "player.options",
       "rule": "Sent at start, on get, and when shuffle or repeat changes",
       "fields": {
-        "shuffle": { "type": "boolean", "required": true },
-        "repeat": { "type": "boolean", "required": true }
+        "shuffle": {
+          "type": "boolean",
+          "required": true
+        },
+        "repeat": {
+          "type": "boolean",
+          "required": true
+        }
       }
     },
     "balance": {
       "capability": "player.options",
       "rule": "Sent at start, on get, and when the balance changes",
       "fields": {
-        "value": { "type": "integer", "required": true, "min": -100, "max": 100, "rule": "-100 left, 0 centre, 100 right" }
+        "value": {
+          "type": "integer",
+          "required": true,
+          "min": -100,
+          "max": 100,
+          "rule": "-100 left, 0 centre, 100 right"
+        }
       }
     },
     "eq": {
       "capability": "player.eq",
       "rule": "Sent at start, on get, and when any field changes: the EQ or Auto turned on or off, a slider moved, a preset applied or saved",
       "fields": {
-        "on": { "type": "boolean", "required": true },
-        "auto": { "type": "boolean", "required": true, "rule": "The equalizer's AUTO button: a preset by the track's genre" },
-        "presets": { "type": "array<string>", "required": true, "rule": "Names in the Presets menu: built-in, then saved ones, each once" },
-        "preset": { "type": "string", "required": false, "rule": "The preset the sliders match now (a saved one first, then built-in, then Flat); absent when they match none" },
-        "preamp": { "type": "number", "required": false, "min": -12, "max": 12, "rule": "Preamp slider in dB, tenths" },
-        "bands": { "type": "array<number>", "required": false, "maxItems": 10, "rule": "The 10 band sliders (60 Hz to 16 kHz) in dB, -12 to 12, tenths" }
+        "on": {
+          "type": "boolean",
+          "required": true
+        },
+        "auto": {
+          "type": "boolean",
+          "required": true,
+          "rule": "The equalizer's AUTO button: a preset by the track's genre"
+        },
+        "presets": {
+          "type": "array<string>",
+          "required": true,
+          "rule": "Names in the Presets menu: built-in, then saved ones, each once"
+        },
+        "preset": {
+          "type": "string",
+          "required": false,
+          "rule": "The preset the sliders match now (a saved one first, then built-in, then Flat); absent when they match none"
+        },
+        "preamp": {
+          "type": "number",
+          "required": false,
+          "min": -12,
+          "max": 12,
+          "rule": "Preamp slider in dB, tenths"
+        },
+        "bands": {
+          "type": "array<number>",
+          "required": false,
+          "maxItems": 10,
+          "rule": "The 10 band sliders (60 Hz to 16 kHz) in dB, -12 to 12, tenths"
+        }
       }
     },
     "skin": {
       "capability": "skin.colors",
       "rule": "Sent at start, on get, and whenever the active skin changes",
       "fields": {
-        "base": { "type": "boolean", "required": true, "rule": "True when the built-in classic Winamp 2.91 skin is active" },
-        "name": { "type": "string", "required": true },
-        "windowBg": { "type": "string", "required": true },
-        "windowText": { "type": "string", "required": true },
-        "border": { "type": "string", "required": true },
-        "accent": { "type": "string", "required": true },
-        "buttonBg": { "type": "string", "required": true },
-        "buttonText": { "type": "string", "required": true },
-        "lcdBg": { "type": "string", "required": true },
-        "text": { "type": "string", "required": true },
-        "currentText": { "type": "string", "required": true },
-        "selectedBg": { "type": "string", "required": true }
+        "base": {
+          "type": "boolean",
+          "required": true,
+          "rule": "True when the built-in classic Winamp 2.91 skin is active"
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "windowBg": {
+          "type": "string",
+          "required": true
+        },
+        "windowText": {
+          "type": "string",
+          "required": true
+        },
+        "border": {
+          "type": "string",
+          "required": true
+        },
+        "accent": {
+          "type": "string",
+          "required": true
+        },
+        "buttonBg": {
+          "type": "string",
+          "required": true
+        },
+        "buttonText": {
+          "type": "string",
+          "required": true
+        },
+        "lcdBg": {
+          "type": "string",
+          "required": true
+        },
+        "text": {
+          "type": "string",
+          "required": true
+        },
+        "currentText": {
+          "type": "string",
+          "required": true
+        },
+        "selectedBg": {
+          "type": "string",
+          "required": true
+        }
       }
     },
     "quit": {
@@ -297,19 +832,57 @@
     "audio_ready": {
       "capability": "audio.process",
       "fields": {
-        "stream": { "type": "string", "required": true, "enum": ["process"] },
-        "path": { "type": "string", "required": true, "rule": "Ring file to mmap read-write; a new one replaces the old (new format)" },
-        "rate": { "type": "number", "required": true },
-        "channels": { "type": "integer", "required": true, "min": 1, "max": 8 },
-        "format": { "type": "string", "required": true, "enum": ["f32"] },
-        "frames": { "type": "integer", "required": true, "rule": "Frames in each half of the ring, a power of two" },
-        "latency": { "type": "integer", "required": true, "rule": "Frames between MacAmp writing a block and playing it" }
+        "stream": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "process"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "required": true,
+          "rule": "Ring file to mmap read-write; a new one replaces the old (new format)"
+        },
+        "rate": {
+          "type": "number",
+          "required": true
+        },
+        "channels": {
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 8
+        },
+        "format": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "f32"
+          ]
+        },
+        "frames": {
+          "type": "integer",
+          "required": true,
+          "rule": "Frames in each half of the ring, a power of two"
+        },
+        "latency": {
+          "type": "integer",
+          "required": true,
+          "rule": "Frames between MacAmp writing a block and playing it"
+        }
       }
     },
     "audio_flush": {
       "capability": "audio.process",
       "fields": {
-        "stream": { "type": "string", "required": true, "enum": ["process"] }
+        "stream": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "process"
+          ]
+        }
       }
     }
   },
@@ -317,151 +890,329 @@
     "audio_subscribe": {
       "capability": "audio.process",
       "fields": {
-        "stream": { "type": "string", "required": true, "enum": ["process"], "rule": "process: change the sound in place; tap and mix are planned" }
+        "stream": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "process"
+          ],
+          "rule": "process: change the sound in place; tap and mix are planned"
+        }
       }
     },
     "audio_unsubscribe": {
       "capability": "audio.process",
       "fields": {
-        "stream": { "type": "string", "required": true, "enum": ["process"] }
+        "stream": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "process"
+          ]
+        }
       }
     },
     "play": {
       "capability": "player",
       "fields": {
-        "index": { "type": "integer", "required": false, "min": 1, "rule": "Plays this playlist entry (track.index / playlist), else not_found; without it, plays as the Play button" }
+        "index": {
+          "type": "integer",
+          "required": false,
+          "min": 1,
+          "rule": "Plays this playlist entry (track.index / playlist), else not_found; without it, plays as the Play button"
+        }
       }
     },
-    "pause": { "capability": "player", "fields": {} },
-    "stop": { "capability": "player", "fields": {} },
-    "next": { "capability": "player", "fields": {} },
-    "previous": { "capability": "player", "fields": {} },
-    "fadeout": { "capability": "player", "fields": {} },
-    "get": { "capability": "player", "fields": {} },
+    "pause": {
+      "capability": "player",
+      "fields": {}
+    },
+    "stop": {
+      "capability": "player",
+      "fields": {}
+    },
+    "next": {
+      "capability": "player",
+      "fields": {}
+    },
+    "previous": {
+      "capability": "player",
+      "fields": {}
+    },
+    "fadeout": {
+      "capability": "player",
+      "fields": {}
+    },
+    "get": {
+      "capability": "player",
+      "fields": {}
+    },
     "seek": {
       "capability": "player",
       "fields": {
-        "seconds": { "type": "number", "required": true, "min": 0 }
+        "seconds": {
+          "type": "number",
+          "required": true,
+          "min": 0
+        }
       }
     },
     "stop_after_current": {
       "capability": "player",
       "fields": {
-        "on": { "type": "boolean", "required": true }
+        "on": {
+          "type": "boolean",
+          "required": true
+        }
       }
     },
     "volume": {
       "capability": "player",
       "fields": {
-        "value": { "type": "number", "required": true, "min": 0, "max": 100 }
+        "value": {
+          "type": "number",
+          "required": true,
+          "min": 0,
+          "max": 100
+        }
       }
     },
     "enqueue": {
       "capability": "player",
       "fields": {
-        "url": { "type": "string", "required": true, "rule": "Existing non-directory file:// URL or http(s):// URL" }
+        "url": {
+          "type": "string",
+          "required": true,
+          "rule": "Existing non-directory file:// URL or http(s):// URL"
+        }
       }
     },
     "skin_text": {
       "capability": "window.skin",
       "fields": {
-        "id": { "type": "string", "required": true, "minLength": 1, "maxLength": 32 },
-        "text": { "type": "string", "required": true, "maxLength": 200 }
+        "id": {
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "text": {
+          "type": "string",
+          "required": true,
+          "maxLength": 200
+        }
       }
     },
     "status": {
       "capability": "player",
       "fields": {
-        "text": { "type": "string", "required": true, "minLength": 1, "maxLength": 200 }
+        "text": {
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 200
+        }
       }
     },
     "options": {
       "capability": "player.options",
       "rule": "At least one of the fields",
       "fields": {
-        "shuffle": { "type": "boolean", "required": false },
-        "repeat": { "type": "boolean", "required": false }
+        "shuffle": {
+          "type": "boolean",
+          "required": false
+        },
+        "repeat": {
+          "type": "boolean",
+          "required": false
+        }
       }
     },
     "balance": {
       "capability": "player.options",
       "fields": {
-        "value": { "type": "number", "required": true, "min": -100, "max": 100 }
+        "value": {
+          "type": "number",
+          "required": true,
+          "min": -100,
+          "max": 100
+        }
       }
     },
     "eq": {
       "capability": "player.eq",
       "rule": "At least one of the fields; a preset name not in the eq event's list answers not_found",
       "fields": {
-        "on": { "type": "boolean", "required": false },
-        "auto": { "type": "boolean", "required": false },
-        "preset": { "type": "string", "required": false, "minLength": 1, "maxLength": 256 }
+        "on": {
+          "type": "boolean",
+          "required": false
+        },
+        "auto": {
+          "type": "boolean",
+          "required": false
+        },
+        "preset": {
+          "type": "string",
+          "required": false,
+          "minLength": 1,
+          "maxLength": 256
+        }
       }
     },
     "notify": {
       "capability": "notify",
       "fields": {
-        "title": { "type": "string", "required": true, "minLength": 1, "maxLength": 200 },
-        "text": { "type": "string", "required": false, "maxLength": 200 }
+        "title": {
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "type": "string",
+          "required": false,
+          "maxLength": 200
+        }
       }
     },
     "gain": {
       "capability": "track.gain",
       "rule": "Answers prepare, or updates the answer later; answers of all plug-ins add up; sums above 0 boost, capped at gainBoostLimitDecibels; keeping clear of clipping is the plug-in's job",
       "fields": {
-        "url": { "type": "string", "required": true, "rule": "The url of a recent prepare, else not_found" },
-        "db": { "type": "number", "required": true, "min": -60, "max": 60 }
+        "url": {
+          "type": "string",
+          "required": true,
+          "rule": "The url of a recent prepare, else not_found"
+        },
+        "db": {
+          "type": "number",
+          "required": true,
+          "min": -60,
+          "max": 60
+        }
       }
     },
     "setting": {
       "capability": "settings",
       "fields": {
-        "key": { "type": "string", "required": true, "minLength": 1 },
-        "value": { "type": "boolean|string|integer", "required": true }
+        "key": {
+          "type": "string",
+          "required": true,
+          "minLength": 1
+        },
+        "value": {
+          "type": "boolean|string|integer",
+          "required": true
+        }
       }
     },
     "window": {
       "capability": "window",
       "fields": {
-        "id": { "type": "string", "required": true, "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]+$" },
-        "title": { "type": "string", "required": true, "minLength": 1, "maxLength": 80 },
-        "height": { "type": "number", "required": true, "min": 1, "clampedMin": 116, "clampedMax": 1000 },
-        "content": { "type": "string", "required": false, "default": "lines", "enum": ["lines"] }
+        "id": {
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "title": {
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "height": {
+          "type": "number",
+          "required": true,
+          "min": 1,
+          "clampedMin": 116,
+          "clampedMax": 1000
+        },
+        "content": {
+          "type": "string",
+          "required": false,
+          "default": "lines",
+          "enum": [
+            "lines"
+          ]
+        }
       }
     },
     "window_show": {
       "capability": "window",
       "fields": {
-        "window": { "type": "string", "required": true }
+        "window": {
+          "type": "string",
+          "required": true
+        }
       }
     },
     "window_hide": {
       "capability": "window",
       "fields": {
-        "window": { "type": "string", "required": true }
+        "window": {
+          "type": "string",
+          "required": true
+        }
       }
     },
     "window_lines": {
       "capability": "window.lines",
       "fields": {
-        "window": { "type": "string", "required": true },
-        "lines": { "type": "array<string>", "required": true, "maxItems": 2000, "itemMaxLength": 500 }
+        "window": {
+          "type": "string",
+          "required": true
+        },
+        "lines": {
+          "type": "array<string>",
+          "required": true,
+          "maxItems": 2000,
+          "itemMaxLength": 500
+        }
       }
     },
     "window_select": {
       "capability": "window.lines",
       "fields": {
-        "window": { "type": "string", "required": true },
-        "line": { "type": "integer|null", "required": true, "min": 0 }
+        "window": {
+          "type": "string",
+          "required": true
+        },
+        "line": {
+          "type": "integer|null",
+          "required": true,
+          "min": 0
+        }
       }
     },
     "window_style": {
       "capability": "window.lines",
       "fields": {
-        "window": { "type": "string", "required": true },
-        "font": { "type": "string|null", "required": false, "minLength": 1 },
-        "size": { "type": "integer", "required": false, "min": 7, "max": 24 },
-        "align": { "type": "string", "required": false, "enum": ["left", "center", "right"] }
+        "window": {
+          "type": "string",
+          "required": true
+        },
+        "font": {
+          "type": "string|null",
+          "required": false,
+          "minLength": 1
+        },
+        "size": {
+          "type": "integer",
+          "required": false,
+          "min": 7,
+          "max": 24
+        },
+        "align": {
+          "type": "string",
+          "required": false,
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        }
       }
     }
   }

@@ -144,7 +144,7 @@ extension AudioEngine {
         }
 
         guard reconnectAttempts < AudioEngine.maxReconnectAttempts else {
-            print("AudioEngine: stream lost after \(reconnectAttempts) reconnect attempts: \(String(describing: error))")
+            print("AudioEngine: stream lost after \(reconnectAttempts) reconnect attempts")
             onStreamEvent?(AppConstants.Audio.streamLostMessage)
             stopInternal(fade: false)
             return
@@ -163,7 +163,7 @@ extension AudioEngine {
     /// Ogg Vorbis, fMP4 / encrypted HLS and other formats the decoder can't take: play via AVPlayer (bypasses EQ/DSP/visualizer).
     private func fallBackToAVPlayer(token: Int) {
         guard token == streamSessionToken, let url = streamURL, streamPlayer == nil else { return }
-        print("AudioEngine: stream format not decodable in-engine, falling back to AVPlayer for \(url)")
+        print("AudioEngine: stream format not decodable in-engine, falling back to AVPlayer")
         resetStreamNode()
         // Keep the ICY session for metadata only
         icySession?.onAudioData = nil

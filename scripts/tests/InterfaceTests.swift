@@ -9,6 +9,13 @@ import CGoom
 @testable import MacAmp
 
 func interfaceTests() {
+    testGroup("Minibrowser URL boundary") {
+        assertEqual(BrowserController.address(from: "https://example.com")?.absoluteString, "https://example.com", "HTTPS address accepted")
+        assertEqual(BrowserController.address(from: "example.com")?.absoluteString, "https://example.com", "Bare host defaults to HTTPS")
+        assertTrue(BrowserController.address(from: "file:///etc/passwd") == nil, "Local file URLs are not accepted")
+        assertTrue(BrowserController.address(from: "javascript:alert(1)") == nil, "Non-web schemes are not accepted")
+    }
+
     // 8. ClutterBar (O, A, I, D, V) Controls Tests
     testGroup("ClutterBar 100% (O, A, I, D, V) Controls") {
         typealias Layout = AppConstants.MainWindow.Layout

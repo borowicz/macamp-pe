@@ -20,6 +20,7 @@ private enum Constants {
     static let getPath = "/api/get"
     static let searchPath = "/api/search"
     static let requestTimeout: TimeInterval = 15
+    static let maxResponseBytes = 2 << 20
     static let cacheVersion = "v1"
     static let positiveExtension = "txt"
     static let negativeExtension = "none"
@@ -244,8 +245,29 @@ private enum LyricsFinder {
         request.setValue(Constants.userAgent, forHTTPHeaderField: "User-Agent")
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = Constants.requestTimeout
-        let (data, response) = try await URLSession(configuration: config).data(for: request)
+        let (bytes, response) = try await URLSession(configuration: config).bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw LookupError("LRCLIB returned an invalid response") }
+        guard response.expectedContentLength <= Int64(Constants.maxResponseBytes) || response.expectedContentLength < 0 else {
+            bytes.task.cancel()
+            throw LookupError("LRCLIB response exceeds the 2 MiB limit")
+        }
+        let chunkSize = 16 << 10
+        var chunk: [UInt8] = []
+        chunk.reserveCapacity(chunkSize)
+        var data = Data()
+        data.reserveCapacity(min(Constants.maxResponseBytes, chunkSize))
+        for try await byte in bytes {
+            guard data.count + chunk.count < Constants.maxResponseBytes else {
+                bytes.task.cancel()
+                throw LookupError("LRCLIB response exceeds the 2 MiB limit")
+            }
+            chunk.append(byte)
+            if chunk.count == chunkSize {
+                data.append(contentsOf: chunk)
+                chunk.removeAll(keepingCapacity: true)
+            }
+        }
+        if !chunk.isEmpty { data.append(contentsOf: chunk) }
         return (data, http)
     }
 

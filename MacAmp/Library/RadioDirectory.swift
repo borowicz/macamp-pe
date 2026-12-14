@@ -137,7 +137,7 @@ public enum RadioDirectory {
             request.timeoutInterval = requestTimeout
             request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
             do {
-                let (data, response) = try await MacAmpNetwork.session.data(for: request)
+                let (data, response) = try await MacAmpNetwork.data(for: request, maximumBytes: 8 << 20)
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     throw URLError(.badServerResponse)
                 }

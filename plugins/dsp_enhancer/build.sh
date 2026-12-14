@@ -36,7 +36,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginKind</key><string>dsp</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
     <key>MacAmpPluginTitle</key><string>MacAmp Enhancer $VERSION [dsp_enhancer]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
+    <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
     <array><string>audio.process</string><string>settings.number</string></array>

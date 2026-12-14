@@ -16,17 +16,23 @@ extension GeneralPluginHost {
             playlistScheduled = false
             let readers = playlistReaders
             guard !readers.isEmpty else { return }
-            let event = playlistEvent()
-            readers.forEach { self.processes[$0]?.send(event) }
+            for id in readers {
+                guard let plugin = plugins[id], let process = processes[id] else { continue }
+                process.send(playlistEvent(for: plugin))
+            }
         }
     }
 
     func sendPlaylist(to id: String) {
         guard playlistReaders.contains(id) else { return }
-        processes[id]?.send(playlistEvent())
+        guard let plugin = plugins[id] else { return }
+        processes[id]?.send(playlistEvent(for: plugin))
     }
 
-    private func playlistEvent() -> [String: Any] {
-        ["event": "playlist", "tracks": actions.playlist().map(trackFields)]
+    private func playlistEvent(for plugin: PluginManager.General) -> [String: Any] {
+        let requires = Set(plugin.requires)
+        return ["event": "playlist", "tracks": actions.playlist().map {
+            trackFields($0, api: plugin.api, requires: requires, includeMetadata: true)
+        }]
     }
 }

@@ -51,6 +51,13 @@ func libraryTests() {
         assertTrue(!state.libraryRememberSearch && state.libraryPlayWholePlaylist && !state.libraryPlayWholeQuery, "2.95 defaults (General)")
         assertTrue(state.libraryOnLightningBolt && state.libraryTVButtonOpensVideo, "Bolt and TV button open the Library")
         assertEqual(state.radioRefreshHours, 1, "Radio list refreshes hourly")
+        assertEqual(RadioProviders.enabledProviders(state: state), [.radiobrowser, .somafm], "Radio directory defaults to Radio Browser and SomaFM")
+        state.radioEnableRadioBrowser = false
+        state.radioEnableSomaFM = false
+        state.radioEnableIcecast = false
+        assertTrue(RadioProviders.enabledProviders(state: state).isEmpty, "Unchecking every provider disables automatic directory requests")
+        state.radioCustomURL = "https://example.com/stations.m3u"
+        assertEqual(RadioProviders.enabledProviders(state: state), [.custom], "A custom directory works without built-in providers")
         assertEqual(MainWindowView.lightningBolt, NSRect(x: 253, y: 91, width: 13, height: 15), "Lightning bolt hit area")
     }
 
@@ -129,7 +136,42 @@ func libraryTests() {
         assertEqual(reloaded.folders.map(\.lastPathComponent), ["library"], "Folders remembered for rescans")
     }
 
+    testGroup("Bounded network responses") {
+        let exactBody = Data(repeating: 0x41, count: 128)
+        let exactServer = try TestHTTPServer { _ in ("text/plain", exactBody) }
+        defer { exactServer.stop() }
+        var exactRequest = URLRequest(url: URL(string: "http://127.0.0.1:\(exactServer.port)/exact")!)
+        exactRequest.timeoutInterval = 5
+        let exact = awaitValue { try? await MacAmpNetwork.data(for: exactRequest, maximumBytes: exactBody.count).0 }
+        assertEqual(exact, exactBody, "Response at the byte ceiling is accepted")
+
+        let largeServer = try TestHTTPServer { _ in ("text/plain", Data(repeating: 0x42, count: 1024)) }
+        defer { largeServer.stop() }
+        var largeRequest = URLRequest(url: URL(string: "http://127.0.0.1:\(largeServer.port)/large")!)
+        largeRequest.timeoutInterval = 5
+        let rejected = awaitValue { () -> Bool in
+            do {
+                _ = try await MacAmpNetwork.data(for: largeRequest, maximumBytes: exactBody.count)
+                return false
+            } catch let error as URLError {
+                return error.code == .dataLengthExceedsMaximum
+            } catch {
+                return false
+            }
+        }
+        assertTrue(rejected, "Response exceeding the byte ceiling is cancelled and rejected")
+    }
+
+    testGroup("LocalSecret: hardware key fail-closed") {
+        assertTrue(LocalSecret.key(forHardwareUUID: nil) == nil, "Missing hardware UUID never falls back to a fixed encryption key")
+        assertTrue(LocalSecret.key(forHardwareUUID: "") == nil, "Empty hardware UUID never derives a key")
+        assertTrue(LocalSecret.key(forHardwareUUID: "   ") == nil, "Whitespace-only hardware UUID never derives a key")
+        assertTrue(LocalSecret.key(forHardwareUUID: "platform-uuid") != nil, "A valid platform UUID derives a device-local key")
+    }
+
     testGroup("Subsonic: token, responses, subsonic:// tracks") {
+        assertEqual(Subsonic.maxAPIResponseBytes, 32 << 20, "Subsonic JSON response memory ceiling")
+        assertEqual(Subsonic.maxCoverArtBytes, 12 << 20, "Subsonic cover art memory ceiling")
         // Token example from the Subsonic API docs
         assertEqual(Subsonic.token(password: "sesame", salt: "c19b2d"), "26719a1196d2a940705a59634eb18eab", "md5(password + salt)")
         let url = Subsonic.requestURL("ping", server: "http://music.local:4533", user: "admin", password: "sesame", salt: "c19b2d")!.absoluteString
@@ -206,6 +248,12 @@ func libraryTests() {
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let got = awaitValue { try? await Subsonic.download(id: "78", to: cache.appendingPathComponent("78.wav"), server: base, user: "u", password: "p") }
         assertEqual(got.flatMap { try? Data(contentsOf: $0) }, wav, "stream: the original file downloaded")
+        let downloadDirectoryMode = (try? FileManager.default.attributesOfItem(atPath: cache.path)[.posixPermissions] as? NSNumber)?.intValue
+        let downloadFileMode = (try? FileManager.default.attributesOfItem(atPath: cache.appendingPathComponent("78.wav").path)[.posixPermissions] as? NSNumber)?.intValue
+        assertEqual(downloadDirectoryMode, 0o700, "Downloaded media cache directory is owner-only")
+        assertEqual(downloadFileMode, 0o600, "Downloaded media cache file is owner-only")
+        let subsonicCacheMode = (try? FileManager.default.attributesOfItem(atPath: Subsonic.cacheFolder.path)[.posixPermissions] as? NSNumber)?.intValue
+        assertEqual(subsonicCacheMode, 0o700, "Existing Subsonic cache directory is tightened to owner-only")
         let missing = awaitValue { () -> String in
             do { _ = try await Subsonic.download(id: "1", to: cache.appendingPathComponent("1.mp3"), server: base, user: "u", password: "p"); return "" }
             catch { return error.localizedDescription }
@@ -282,8 +330,13 @@ func libraryTests() {
     }
 
     testGroup("Media servers (UPnP / DLNA): SSDP, description, Browse, upnp:// tracks") {
-        assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://192.168.1.10:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
-                    URL(string: "http://192.168.1.10:8200/rootDesc.xml"), "SSDP answer: LOCATION in any case")
+        assertEqual(UPnP.maxDescriptionBytes, 1 << 20, "UPnP descriptions are bounded")
+        assertEqual(UPnP.maxBrowseBytes, 8 << 20, "UPnP Browse XML responses are bounded")
+        assertEqual(UPnP.maxAlbumArtBytes, 12 << 20, "UPnP cover art responses are bounded")
+        assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://127.0.0.1:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
+                    URL(string: "http://127.0.0.1:8200/rootDesc.xml"), "SSDP answer: local LOCATION accepted")
+        assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nLocation: https://8.8.8.8/rootDesc.xml\r\n\r\n") == nil,
+                   "A public LOCATION cannot redirect discovery to the Internet")
         assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nST: x\r\n\r\n") == nil, "No LOCATION: ignored")
         assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nLOCATION: file:///etc/hosts\r\n\r\n") == nil, "LOCATION of a file on this Mac: ignored")
         assertTrue(!UPnP.multicastInterfaces().isEmpty && !UPnP.multicastInterfaces().contains { $0.s_addr == inet_addr("127.0.0.1") },
@@ -655,6 +708,8 @@ func libraryTests() {
         reply = #"{"error":9,"message":"Invalid session key"}"#
         _ = awaitValue { await scrobbler.flush(); return true }
         assertTrue(!scrobbler.isConnected && state.state.lastFMQueue.count == 1, "Session revoked: disconnected, scrobble kept for later")
+        scrobbler.clearQueuedScrobbles()
+        assertTrue(state.state.lastFMQueue.isEmpty, "User can explicitly delete pending track metadata from local storage")
     }
 
     testGroup("SQLite Media Library, Migrations, and Multi-Source Radio (0.15)") {

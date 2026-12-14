@@ -185,6 +185,7 @@ extension PreferencesView {
                         Win32TextField("e.g. russian, english", text: setting(\.radioPreferredLanguages))
                     }
                     note("Comma-separated; Internet Radio then lists only stations in these languages (empty: all). Icecast reports none: it's guessed from the station's name.")
+                    note("Uncheck every source and clear Custom URL to stop automatic catalog requests; cached stations remain local.")
                 }
             }
         }
@@ -315,6 +316,20 @@ struct LastFMPrefsGroup: View {
                     get: { scrobbler.isEnabled }, set: { scrobbler.setEnabled($0) }))
                 Text(account)
                     .font(.system(size: 11)).foregroundColor(Win32Colors.text)
+                if scrobbler.queuedCount > 0 {
+                    HStack(spacing: 6) {
+                        Text("Pending tracks are stored locally.")
+                            .font(.system(size: 10)).foregroundColor(Win32Colors.secondaryText)
+                        Spacer(minLength: 0)
+                        Win32Button("Clear queue", width: nil) {
+                            let count = scrobbler.queuedCount
+                            guard Win32Dialog.confirm(title: "Clear Last.fm queue",
+                                                      message: "Delete \(count) pending track record(s) stored on this Mac? They will not be sent to Last.fm.",
+                                                      confirmTitle: "Clear", cancelTitle: "Cancel") else { return }
+                            scrobbler.clearQueuedScrobbles()
+                        }
+                    }
+                }
                 HStack(spacing: 6) {
                     if scrobbler.isConnected {
                         Win32Button("Disconnect", width: nil) { scrobbler.disconnect() }
@@ -332,9 +347,9 @@ struct LastFMPrefsGroup: View {
     }
 
     private var account: String {
-        guard LastFM.hasAPIKey else { return "This build has no Last.fm API key" }
-        guard scrobbler.isConnected else { return "Not connected" }
-        let waiting = scrobbler.queuedCount > 0 ? " (\(scrobbler.queuedCount) waiting to be sent)" : ""
+        let waiting = scrobbler.queuedCount > 0 ? " (\(scrobbler.queuedCount) pending locally)" : ""
+        guard LastFM.hasAPIKey else { return "This build has no Last.fm API key" + waiting }
+        guard scrobbler.isConnected else { return "Not connected" + waiting }
         return "Connected as \(scrobbler.user.isEmpty ? "?" : scrobbler.user)" + waiting
     }
 }

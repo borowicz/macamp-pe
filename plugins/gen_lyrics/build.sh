@@ -35,8 +35,9 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
     <key>MacAmpPluginTitle</key><string>MacAmp Lyrics $VERSION [gen_lyrics]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
+    <key>MacAmpPluginAPI</key><integer>2</integer>
     <key>MacAmpPluginNetwork</key><true/>
+    <key>MacAmpPluginRequires</key><array><string>cache</string><string>track.file</string><string>track.metadata</string></array>
     <key>MacAmpPluginSettings</key>
     <array>
         <dict>
