@@ -506,7 +506,7 @@ func playlistTests() {
         let view = PlaylistWindowView(playlist: pl)
         view.frame = NSRect(x: 0, y: 0, width: 275, height: 232)
         view.bounds = view.frame
-        var dropped: ([String], Int)?
+        var dropped: ([URL], Int)?
         view.onFilesDropped = { dropped = ($0, $1) }
 
         let topH = AppConstants.Playlist.Layout.topBarHeight, rowH = AppConstants.Playlist.trackRowHeight
@@ -521,7 +521,7 @@ func playlistTests() {
         let drag = FakeDrop(urls: [file], location: view.convert(NSPoint(x: 50, y: topH + rowH * 2 + 2), to: nil))
         assertEqual(view.draggingEntered(drag), .copy, "Finder files are accepted")
         assertTrue(view.performDragOperation(drag), "Drop accepted")
-        assertEqual(dropped?.0, [file.path], "Dropped paths passed on")
+        assertEqual(dropped?.0, [file], "Dropped URLs passed on without losing scope metadata")
         assertEqual(dropped?.1, 2, "Insertion position passed on")
 
         pl.insert(tracks: [TrackItem(url: file, title: "dropped", artist: "", duration: 30)], at: 2)

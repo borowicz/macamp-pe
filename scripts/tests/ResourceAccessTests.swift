@@ -56,6 +56,11 @@ func resourceAccessTests() {
         let jsonStore = JSONResourceGrantStore(fileURL: jsonURL)
         try! jsonStore.save([sample])
         assertEqual(try! jsonStore.load(), [sample], "Grant JSON round-trips")
+        var legacyJSON = (try! JSONSerialization.jsonObject(with: JSONEncoder().encode([sample]))) as! [[String: Any]]
+        legacyJSON[0].removeValue(forKey: "resourceURL")
+        let legacyData = try! JSONSerialization.data(withJSONObject: legacyJSON)
+        let legacyGrant = try! JSONDecoder().decode([ResourceGrant].self, from: legacyData).first
+        assertTrue(legacyGrant?.resourceURL == nil, "Grant JSON written before the URL locator still decodes")
         let fileAttributes = try! FileManager.default.attributesOfItem(atPath: jsonURL.path)
         assertEqual((fileAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600, "Grant file is private")
         let parentAttributesAfter = try! FileManager.default.attributesOfItem(atPath: jsonURL.deletingLastPathComponent().path)
@@ -76,7 +81,10 @@ func resourceAccessTests() {
         assertTrue(manager.grantID(for: sourceURL, kind: .file) == nil,
                    "Resource kind must also match")
         let sameGrant = try! manager.remember(sourceURL, kind: .directory)
-        assertEqual(sameGrant.id, readOnly.id, "Remembering an existing resource does not create duplicate grants")
+        assertEqual(sameGrant.id, readOnly.id, "Re-selecting the resource preserves grant identity")
+        assertTrue(sameGrant.bookmarkData != readOnly.bookmarkData,
+                   "Re-selecting a resource refreshes its bookmark")
+        assertEqual(store.savedGrants.count, 2, "Re-selection does not duplicate grant records")
         let externalLease = try! manager.adoptExternalURL(sourceURL)
         assertEqual(bookmarking.startCount, 1, "External URL scope is started")
         externalLease.close()

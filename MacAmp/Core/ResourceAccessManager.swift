@@ -153,14 +153,20 @@ public final class ResourceAccessManager {
     public func remember(_ url: URL, kind: ResourceKind,
                          accessMode: ResourceAccessMode = .readOnly) throws -> ResourceGrant {
         guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
-        if let existingID = grantID(for: url, kind: kind),
-           let existing = grantsByID[existingID], existing.accessMode == accessMode {
-            return existing
+        let existing = grantsByID.values.first { grant in
+            guard grant.kind == kind, grant.accessMode == accessMode else { return false }
+            if let storedURL = grant.resourceURL {
+                return storedURL.standardizedFileURL == url.standardizedFileURL
+            }
+            guard let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData) else { return false }
+            return resolved.url.standardizedFileURL == url.standardizedFileURL
         }
         let data = try bookmarking.makeBookmark(for: url, accessMode: accessMode)
-        let grant = ResourceGrant(bookmarkData: data, displayName: url.lastPathComponent,
-                                  resourceURL: url, kind: kind, accessMode: accessMode)
-        var updated = grants
+        let grant = ResourceGrant(id: existing?.id ?? UUID(), bookmarkData: data,
+                                  displayName: url.lastPathComponent, resourceURL: url,
+                                  kind: kind, accessMode: accessMode,
+                                  createdAt: existing?.createdAt ?? Date(), updatedAt: Date())
+        var updated = grants.filter { $0.id != grant.id }
         updated.append(grant)
         try store.save(updated)
         grantsByID[grant.id] = grant

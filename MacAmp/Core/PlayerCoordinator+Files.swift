@@ -163,21 +163,21 @@ extension PlayerCoordinator {
                 var start: Int?
                 var end = index // each batch goes in right after the one before it
                 await collectTracks(fromURLs: urls) { batch in
-                let wasEmpty = playlist.tracks.isEmpty
-                end = min(end, playlist.tracks.count)
-                let first = start == nil
-                // Everything dropped stays selected while it arrives, until the user selects something else
-                let selection = playlist.selectedIndices
-                let keepsDropSelected = first || selection == Set(start!..<end)
-                playlist.insert(tracks: batch, at: end)
-                start = start ?? end
-                playlist.selectedIndices = keepsDropSelected ? Set(start!..<(end + batch.count))
-                    : Set(selection.map { $0 >= end ? $0 + batch.count : $0 })
-                end += batch.count
-                plView.needsDisplay = true
-                if first && wasEmpty && audioEngine.status == .stopped {
-                    loadAndPlay(track: batch[0])
-                }
+                    let wasEmpty = playlist.tracks.isEmpty
+                    end = min(end, playlist.tracks.count)
+                    let first = start == nil
+                    // Everything dropped stays selected while it arrives, until the user selects something else
+                    let selection = playlist.selectedIndices
+                    let keepsDropSelected = first || selection == Set(start!..<end)
+                    playlist.insert(tracks: batch, at: end)
+                    start = start ?? end
+                    playlist.selectedIndices = keepsDropSelected ? Set(start!..<(end + batch.count))
+                        : Set(selection.map { $0 >= end ? $0 + batch.count : $0 })
+                    end += batch.count
+                    plView.needsDisplay = true
+                    if first && wasEmpty && audioEngine.status == .stopped {
+                        loadAndPlay(track: batch[0])
+                    }
                 }
             } catch {
                 mainView?.marquee.showTemporaryMessage("Couldn't access dropped files: \(error.localizedDescription)")

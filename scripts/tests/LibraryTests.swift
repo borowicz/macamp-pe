@@ -788,7 +788,7 @@ func libraryTests() {
         assertEqual(snap.playlists.map(\.name), ["Favs"], "Legacy playlists imported")
         assertEqual(snap.playlists.first?.tracks.first?.title, "Track", "Legacy playlist tracks imported")
 
-        // 2. Schema upgrade v1 -> v2 creates .v1.bak backup, and opening v2 with v1-only migrations is read-only
+        // 2. Schema upgrade v2 -> v3 creates a pre-migration backup; v2-only builds open newer databases read-only
         let v3Migrations = LibraryDatabase.defaultMigrations + [(3, "ALTER TABLE library_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")]
         let upgraded = LibraryDatabase(url: dbURL, migrations: v3Migrations)
         assertEqual(upgraded.schemaVersion, 3, "Migrated to v3 after the grant-ID schema")
