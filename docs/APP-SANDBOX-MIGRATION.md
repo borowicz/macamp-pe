@@ -181,11 +181,13 @@ Implemented so far:
 - `NSOpenPanel`, Finder / Open With / Services and playlist drag-and-drop retain native file URLs and their temporary scopes through import.
 - Explicitly selected local files and folders are persisted as read-only grants. Playback resolves the exact file grant or the nearest parent-directory grant and retains its lease across the active track.
 - Skin chooser installation runs while its panel scope is active.
+- Saved local Bookmarks now carry an optional `grantID` linked to the most specific existing file/directory grant. Older bookmark records decode without that field and are not granted access from their stored paths.
+- Preferences ▸ Bookmarks has a `Restore Access` action. It verifies an existing exact-file/parent-directory grant or asks the user to re-select the file in `NSOpenPanel`; the replacement bookmark URL and read-only grant ID are saved together.
+- Opening a legacy bookmark first checks whether an existing persistent grant already covers the URL. If not, it requires explicit file selection before reading the file.
 
 Still outstanding before Stage 2 can be considered complete:
 
-- The app's saved Bookmarks model and older saved playlist entries do not yet carry an explicit grant relationship. They work only when a matching persistent resource grant already exists or the current unsandboxed process can read the path; otherwise they need an explicit re-selection.
-- M3U/PLS/CUE references remain untrusted playlist data. Selecting a playlist grants access to the playlist file only; referenced local tracks are **not** automatically granted. The user must separately select the file or its containing folder.
+- M3U/PLS/CUE references remain untrusted playlist data. Selecting a playlist grants access to the playlist file only; referenced local tracks are **not** automatically granted. The user must separately select the track or its containing folder.
 - Disk Writer, tag editing, export destinations and other write operations are not yet integrated with explicit `readWrite` grants.
 - The legacy path-only Media Library folders have a repair state but do not yet have a complete reauthorization UI.
 
@@ -263,4 +265,5 @@ Enable App Sandbox in Release only after all prior exit criteria pass. Verify cl
 - 15 Dec 2026: completed the first production Resource Access Layer integration on `feat/app-sandbox-architecture`. Added optional bookmark locator metadata with backward-compatible JSON decoding, SQLite v2 folder-to-grant IDs, and grant-aware Media Library add/rescan/compact operations.
 - 15 Dec 2026: kept file URLs and temporary scopes through open-panel, Finder / Open With / Services and playlist drag-and-drop flows. Explicitly selected files/folders now create persistent read-only grants; playback acquires the exact file or nearest parent-directory grant and retains the lease until track replacement or stop.
 - 15 Dec 2026: preserved legacy path-only library rows as unauthorized repair candidates. Playlist references and write operations remain intentionally ungranted until separately authorized; no read-only grant is silently upgraded to read/write.
+- 15 Dec 2026: added an optional `grantID` to saved Bookmarks with backward-compatible decoding. Adding a local bookmark links it to the most specific existing grant; Preferences ▸ Bookmarks exposes `Restore Access`, which verifies that grant or opens a file picker to create a replacement read-only grant. Opening old/revoked bookmarks never grants access from their stored path alone.
 - Validation limitation: this execution environment is Linux and has no Xcode, AppKit or macOS sandbox runtime. The test cases were added/updated but **not run**; Xcode build, signing and runtime observations remain pending on macOS. The production app remains unsandboxed.

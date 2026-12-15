@@ -545,7 +545,7 @@ func playlistTests() {
         let linkedData = try JSONEncoder().encode(linkedBookmark)
         let linkedDecoded = try JSONDecoder().decode(Bookmark.self, from: linkedData)
         assertEqual(linkedDecoded, linkedBookmark, "Bookmark's persistent grant ID round-trips")
-        var legacyBookmarkJSON = (try JSONSerialization.jsonObject(with: JSONEncoder().encode(Bookmark(title: "Legacy", url: song.url)))) as! [String: Any]
+        var legacyBookmarkJSON = (try JSONSerialization.jsonObject(with: linkedData)) as! [String: Any]
         legacyBookmarkJSON.removeValue(forKey: "grantID")
         let legacyBookmarkData = try JSONSerialization.data(withJSONObject: legacyBookmarkJSON)
         let legacyBookmark = try JSONDecoder().decode(Bookmark.self, from: legacyBookmarkData)
