@@ -153,6 +153,10 @@ public final class ResourceAccessManager {
     public func remember(_ url: URL, kind: ResourceKind,
                          accessMode: ResourceAccessMode = .readOnly) throws -> ResourceGrant {
         guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        if let existingID = grantID(for: url, kind: kind),
+           let existing = grantsByID[existingID], existing.accessMode == accessMode {
+            return existing
+        }
         let data = try bookmarking.makeBookmark(for: url, accessMode: accessMode)
         let grant = ResourceGrant(bookmarkData: data, displayName: url.lastPathComponent,
                                   resourceURL: url, kind: kind, accessMode: accessMode)
@@ -210,6 +214,17 @@ public final class ResourceAccessManager {
         guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
         return ScopedAccessLease(url: url, accessMode: accessMode) { [bookmarking] url in
             bookmarking.stopAccessing(url)
+        }
+    }
+
+    /// Acquires a scope supplied by Finder or a drag pasteboard. Unsandboxed builds may return false
+    /// for ordinary URLs, so only balance stopAccessing when a scope was actually started.
+    public func adoptExternalURL(_ url: URL,
+                                 accessMode: ResourceAccessMode = .readOnly) throws -> ScopedAccessLease {
+        guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        let didStart = bookmarking.startAccessing(url)
+        return ScopedAccessLease(url: url, accessMode: accessMode) { [bookmarking] url in
+            if didStart { bookmarking.stopAccessing(url) }
         }
     }
 

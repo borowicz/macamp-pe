@@ -53,7 +53,7 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
     public internal(set) var stopAfterCurrent = false
     /// Finder opens that arrive before the windows exist (launch by double-clicking a file)
     var isStarted = false
-    var pendingFinderOpens: [(paths: [String], enqueue: Bool)] = []
+    var pendingFinderOpens: [(urls: [URL], enqueue: Bool, leases: [ScopedAccessLease])] = []
     var preMuteVolume: Double = 0.5
     /// Preferences ▸ Visualization ▸ Refresh rate
     var visualizerThrottle = VisualizerThrottle()

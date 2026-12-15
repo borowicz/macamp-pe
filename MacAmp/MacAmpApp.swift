@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Must be the URL-based variant: with the SwiftUI App lifecycle, AppKit delivers opened files through
     /// `application(_:open:)`, which SwiftUI forwards to this delegate; `application(_:openFiles:)` is never called.
     func application(_ application: NSApplication, open urls: [URL]) {
-        let files = urls.filter(\.isFileURL).map(\.path)
+        let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
         // Play (or enqueue, per Preferences ▸ Setup ▸ File types)
         PlayerCoordinator.shared.openFromFinder(files)
@@ -160,6 +160,6 @@ final class FinderServicesProvider: NSObject {
     private func open(_ pboard: NSPasteboard, enqueue: Bool) {
         let urls = (pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return }
-        PlayerCoordinator.shared.openFromFinder(urls.map(\.path), enqueue: enqueue)
+        PlayerCoordinator.shared.openFromFinder(urls, enqueue: enqueue)
     }
 }

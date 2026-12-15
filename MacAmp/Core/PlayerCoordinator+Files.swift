@@ -154,11 +154,15 @@ extension PlayerCoordinator {
     
     /// Files dropped into the playlist editor: inserted where they were dropped (Winamp behavior).
     /// Playback starts only if the playlist was empty and nothing was playing.
-    public func handleFilesDroppedInPlaylist(_ paths: [String], at index: Int) {
+    public func handleFilesDroppedInPlaylist(_ urls: [URL], at index: Int) {
         Task { @MainActor in
-            var start: Int?
-            var end = index // each batch goes in right after the one before it
-            await collectTracks(fromPaths: paths) { batch in
+            do {
+                let manager = try resourceAccessManager()
+                let leases = try urls.map { try manager.adoptExternalURL($0) }
+                defer { leases.forEach { $0.close() } }
+                var start: Int?
+                var end = index // each batch goes in right after the one before it
+                await collectTracks(fromURLs: urls) { batch in
                 let wasEmpty = playlist.tracks.isEmpty
                 end = min(end, playlist.tracks.count)
                 let first = start == nil
@@ -174,10 +178,13 @@ extension PlayerCoordinator {
                 if first && wasEmpty && audioEngine.status == .stopped {
                     loadAndPlay(track: batch[0])
                 }
+                }
+            } catch {
+                mainView?.marquee.showTemporaryMessage("Couldn't access dropped files: \(error.localizedDescription)")
             }
         }
     }
-    
+
     /// File URLs on a drag pasteboard (files, folders, playlists, skins).
     public static func droppedFileURLs(from pasteboard: NSPasteboard) -> [URL] {
         (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
@@ -408,18 +415,31 @@ extension PlayerCoordinator {
     
     /// Files opened from Finder. Winamp semantics: play them, or just add them when
     /// "Enqueue as default action" is on (or the Enqueue service was used).
-    public func openFromFinder(_ paths: [String], enqueue: Bool? = nil) {
+    public func openFromFinder(_ urls: [URL], enqueue: Bool? = nil) {
+        let fileURLs = urls.filter(\.isFileURL)
+        guard !fileURLs.isEmpty else { return }
         let shouldEnqueue = enqueue ?? persistence.state.enqueueAsDefaultAction
-        // Launching MacAmp by double-clicking a file delivers it before the windows exist
-        guard isStarted else {
-            pendingFinderOpens.append((paths, shouldEnqueue))
-            return
+        do {
+            let manager = try resourceAccessManager()
+            let leases = try fileURLs.map { try manager.adoptExternalURL($0) }
+            // Keep the scope while the app finishes launching, rather than storing path-only URLs.
+            guard isStarted else {
+                pendingFinderOpens.append((fileURLs, shouldEnqueue, leases))
+                return
+            }
+            processFinderOpens(fileURLs, enqueue: shouldEnqueue, leases: leases)
+        } catch {
+            mainView?.marquee.showTemporaryMessage("Couldn't access opened files: \(error.localizedDescription)")
         }
+    }
+
+    private func processFinderOpens(_ urls: [URL], enqueue shouldEnqueue: Bool, leases: [ScopedAccessLease]) {
         Task { @MainActor in
+            defer { leases.forEach { $0.close() } }
             var first = true
-            await collectTracks(fromPaths: paths) { batch in
+            await collectTracks(fromURLs: urls) { batch in
                 if first {
-                    addOpenedTracks(batch, fromPaths: paths, enqueue: shouldEnqueue)
+                    addOpenedTracks(batch, fromURLs: urls, enqueue: shouldEnqueue)
                 } else {
                     playlist.add(tracks: batch)
                     plView.needsDisplay = true
@@ -429,9 +449,9 @@ extension PlayerCoordinator {
         }
     }
 
-    func addOpenedTracks(_ tracks: [TrackItem], fromPaths paths: [String], enqueue shouldEnqueue: Bool) {
+    func addOpenedTracks(_ tracks: [TrackItem], fromURLs urls: [URL], enqueue shouldEnqueue: Bool) {
         // Winamp: "Play" on a playlist file replaces the current list; "Enqueue" appends to it
-        let opensPlaylistFile = paths.contains { AppConstants.Audio.playlistExtensions.contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
+        let opensPlaylistFile = urls.contains { AppConstants.Audio.playlistExtensions.contains($0.pathExtension.lowercased()) }
         if opensPlaylistFile && !shouldEnqueue {
             audioEngine.stop()
             playlist.clear()
@@ -451,7 +471,7 @@ extension PlayerCoordinator {
         let pending = pendingFinderOpens
         pendingFinderOpens.removeAll()
         for item in pending {
-            openFromFinder(item.paths, enqueue: item.enqueue)
+            processFinderOpens(item.urls, enqueue: item.enqueue, leases: item.leases)
         }
     }
 }
