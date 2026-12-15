@@ -12,14 +12,13 @@ extension PlayerCoordinator {
         }
         
         if panel.runModal() == .OK {
-            let paths = panel.urls.map { $0.path }
-            handleDroppedFiles(paths)
+            handleDroppedFileURLs(panel.urls)
         }
     }
     
     public func openDirectoryDialog() {
         guard let folders = chooseDirectories() else { return }
-        handleDroppedFiles(folders.map(\.path), recursive: persistence.state.recurseSubdirectories)
+        handleDroppedFileURLs(folders, recursive: persistence.state.recurseSubdirectories)
     }
 
     /// Winamp's "Open Directory": folders, with its "Recurse subdirectories" box (remembered) under the Mac panel
@@ -54,9 +53,15 @@ extension PlayerCoordinator {
         }
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
-            if let installedURL = skinManager.installSkin(from: url) {
-                persistence.state.activeSkinPath = installedURL.path
-                persistence.saveSession()
+            do {
+                let lease = try resourceAccessManager().adoptOpenPanelURL(url)
+                defer { lease.close() }
+                if let installedURL = skinManager.installSkin(from: lease.url) {
+                    persistence.state.activeSkinPath = installedURL.path
+                    persistence.saveSession()
+                }
+            } catch {
+                mainView?.marquee.showTemporaryMessage("Couldn't access skin: \(error.localizedDescription)")
             }
         }
     }
@@ -117,6 +122,28 @@ extension PlayerCoordinator {
         }
     }
 
+    /// File URLs returned by NSOpenPanel; keep the panel's temporary grants alive through scanning and import.
+    public func handleDroppedFileURLs(_ urls: [URL], recursive: Bool = true) {
+        Task { @MainActor in
+            do {
+                let manager = try resourceAccessManager()
+                let leases = try urls.map { try manager.adoptOpenPanelURL($0) }
+                defer { leases.forEach { $0.close() } }
+
+                var first = true
+                await collectTracks(fromURLs: urls, recursive: recursive) { batch in
+                    let wasStopped = (audioEngine.status == .stopped)
+                    playlist.add(tracks: batch)
+                    plView.needsDisplay = true
+                    if first && wasStopped { loadAndPlay(track: batch[0]) }
+                    first = false
+                }
+            } catch {
+                mainView?.marquee.showTemporaryMessage("Couldn't access selected files: \(error.localizedDescription)")
+            }
+        }
+    }
+
     func enqueueFromPlugin(_ url: URL) {
         Task { @MainActor in
             let track = await TrackItem.create(from: url)
@@ -168,26 +195,32 @@ extension PlayerCoordinator {
     /// The same, handing the tracks over as they are found: a folder arrives one directory at a time, as in Winamp,
     /// instead of after its whole tree is read (minutes on a network share).
     func collectTracks(fromPaths allPaths: [String], recursive: Bool = true, each: ([TrackItem]) -> Void) async {
+        await collectTracks(fromURLs: allPaths.map { URL(fileURLWithPath: $0) }, recursive: recursive, each: each)
+    }
+
+    func collectTracks(fromURLs allURLs: [URL], recursive: Bool = true, each: ([TrackItem]) -> Void) async {
         // Plug-ins (.macampplugin) are installed, after the user says yes
-        let plugins = allPaths.filter { $0.lowercased().hasSuffix(".macampplugin") }
-        plugins.forEach(confirmAndInstallPlugin)
-        var paths = allPaths.filter { !$0.lowercased().hasSuffix(".macampplugin") }
+        let plugins = allURLs.filter { $0.pathExtension.lowercased() == "macampplugin" }
+        plugins.forEach { confirmAndInstallPlugin($0.path) }
+        var urls = allURLs.filter { $0.pathExtension.lowercased() != "macampplugin" }
         // Options ▸ Sort files on load: several files at once go in by name, not in the order Finder hands them over
-        if persistence.state.sortFilesOnLoad { paths.sort { $0.localizedStandardCompare($1) == .orderedAscending } }
+        if persistence.state.sortFilesOnLoad {
+            urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        }
         // Formats only a plug-in plays, without that plug-in: say so instead of nothing happening
         let supported = AppConstants.Audio.supportedExtensions
-        if let missing = paths.map({ URL(fileURLWithPath: $0).pathExtension.lowercased() })
+        if let missing = urls.map({ $0.pathExtension.lowercased() })
             .first(where: { PluginManager.missingPlugin(for: $0) != nil && !supported.contains($0) }),
            let plugin = PluginManager.missingPlugin(for: missing) {
             mainView?.marquee.showTemporaryMessage("\(missing.uppercased()) files need the \(plugin) plug-in (Preferences ▸ Plug-ins ▸ Input)", duration: AppConstants.Marquee.noticeDuration)
         }
         let (batches, continuation) = AsyncStream.makeStream(of: [TrackItem].self)
         let scan = Task.detached(priority: .userInitiated) {
-            let skins = await PlayerCoordinator.scanPaths(paths, recursive: recursive) { continuation.yield($0) }
+            let skins = await PlayerCoordinator.scanURLs(urls, recursive: recursive) { continuation.yield($0) }
             continuation.finish()
             return skins
         }
-        // Clearing the playlist stops a folder that is still coming in (a clear made by `each` itself doesn't count)
+        // Clearing the playlist stops a folder that is still coming in (a clear made by the callback itself doesn't count).
         var clears = playlist.clearCount
         for await batch in batches {
             guard playlist.clearCount == clears else { scan.cancel(); break }
@@ -291,6 +324,10 @@ extension PlayerCoordinator {
     /// Hands the entries of `paths` to `found` in order, non-empty batches as they turn up; returns the skins among them.
     /// Files and playlists come with their tags read; a folder comes by file name (see scanFolder).
     nonisolated static func scanPaths(_ paths: [String], recursive: Bool = true, found: ([TrackItem]) -> Void) async -> [URL] {
+        await scanURLs(paths.map { URL(fileURLWithPath: $0) }, recursive: recursive, found: found)
+    }
+
+    nonisolated static func scanURLs(_ urls: [URL], recursive: Bool = true, found: ([TrackItem]) -> Void) async -> [URL] {
         var skins: [URL] = []
         var loose: [TrackItem] = [] // files and playlist entries: their tags are read at once, in parallel
         func flush() async {
@@ -303,8 +340,8 @@ extension PlayerCoordinator {
         let playlistExtensions = AppConstants.Audio.playlistExtensions
         let fm = FileManager.default
         
-        for path in paths {
-            let url = URL(fileURLWithPath: path)
+        for url in urls {
+            let path = url.path
             let ext = url.pathExtension.lowercased()
             
             if skinExtensions.contains(ext) {

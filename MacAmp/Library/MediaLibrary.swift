@@ -43,6 +43,8 @@ public final class MediaLibrary: ObservableObject {
 
     @Published public private(set) var items: [MediaLibraryItem] = []
     @Published public private(set) var folders: [URL] = []
+    @Published public private(set) var folderGrantIDs: [String: UUID] = [:]
+    @Published public private(set) var unavailableFolderPaths: Set<String> = []
     @Published public var views: [LibraryView] = []
     @Published public var playlists: [LibraryPlaylist] = []
     @Published public private(set) var scanningFolder: URL?
@@ -55,6 +57,7 @@ public final class MediaLibrary: ObservableObject {
         let snap = database.loadLibrary()
         items = snap.items
         folders = snap.folders
+        folderGrantIDs = snap.folderGrantIDs
         views = snap.views
         playlists = snap.playlists
         if views.isEmpty { views = MediaLibrary.defaultViews }
@@ -67,27 +70,62 @@ public final class MediaLibrary: ObservableObject {
     ]
 
     public func save() {
-        database.saveLibrary(items: items, folders: folders, views: views, playlists: playlists)
+        database.saveLibrary(items: items, folders: folders, folderGrantIDs: folderGrantIDs, views: views, playlists: playlists)
     }
 
     // MARK: Folders and scanning
 
-    /// Library ▸ Add directory to library: remembers the folder and adds its audio files.
-    public func addDirectory(_ folder: URL) async {
+    /// The caller keeps the OpenPanel lease alive while this method creates the persistent bookmark.
+    public func addDirectory(_ folder: URL, using accessManager: ResourceAccessManager) async throws {
+        guard folder.isFileURL else { throw ResourceAccessError.fileURLRequired }
         let folder = folder.standardizedFileURL
+        let grant = try accessManager.remember(folder, kind: .directory, accessMode: .readOnly)
         if !folders.contains(folder) { folders.append(folder) }
-        await scan(folder)
+        folderGrantIDs[folder.path] = grant.id
+        unavailableFolderPaths.remove(folder.path)
+        save()
+
+        do {
+            let lease = try accessManager.acquire(grant.id)
+            defer { lease.close() }
+            await scan(lease.url)
+        } catch {
+            unavailableFolderPaths.insert(folder.path)
+            save()
+            throw error
+        }
     }
 
-    /// Re-reads every library folder: new files are added, tags of known files refreshed.
-    public func rescan() async {
-        for folder in folders { await scan(folder) }
+    /// Legacy path-only rows are retained for repair, never used as filesystem authority.
+    public var foldersRequiringAccess: [URL] {
+        folders.filter {
+            let path = $0.standardizedFileURL.path
+            return folderGrantIDs[path] == nil || unavailableFolderPaths.contains(path)
+        }
+    }
+
+    /// Re-reads only folders with persistent grants. Missing/revoked access is left visible for repair.
+    public func rescan(using accessManager: ResourceAccessManager) async {
+        for folder in folders {
+            let path = folder.standardizedFileURL.path
+            guard let grantID = folderGrantIDs[path] else { continue }
+            do {
+                let lease = try accessManager.acquire(grantID)
+                defer { lease.close() }
+                unavailableFolderPaths.remove(path)
+                await scan(lease.url)
+            } catch {
+                unavailableFolderPaths.insert(path)
+            }
+        }
     }
 
     private func scan(_ folder: URL) async {
         scanningFolder = folder
         scannedCount = 0
-        let files = await Task.detached(priority: .utility) { MediaLibrary.audioFiles(in: folder) }.value
+        let files = await Task.detached(priority: .utility) {
+            MediaLibrary.audioFiles(in: folder)
+        }.value
         let read = await MediaLibrary.readItems(files) { [weak self] done in
             Task { @MainActor in self?.scannedCount = done }
         }
@@ -139,9 +177,30 @@ public final class MediaLibrary: ObservableObject {
 
     /// Library ▸ Compact library: forget files that no longer exist. Returns how many were removed.
     @discardableResult
-    public func compact() -> Int {
+    public func compact(using accessManager: ResourceAccessManager) -> Int {
+        var grantedRoots: [(path: String, lease: ScopedAccessLease)] = []
+        for folder in folders {
+            let path = folder.standardizedFileURL.path
+            guard let grantID = folderGrantIDs[path] else { continue }
+            do {
+                let lease = try accessManager.acquire(grantID)
+                grantedRoots.append((lease.url.standardizedFileURL.path, lease))
+                unavailableFolderPaths.remove(path)
+            } catch {
+                unavailableFolderPaths.insert(path)
+            }
+        }
+        defer { grantedRoots.forEach { $0.lease.close() } }
+
         let before = items.count
-        items.removeAll { $0.url.isFileURL && !FileManager.default.fileExists(atPath: $0.url.path) }
+        items.removeAll { item in
+            guard item.url.isFileURL else { return false }
+            let path = item.url.standardizedFileURL.path
+            let belongsToGrantedFolder = grantedRoots.contains { root in
+                path == root.path || path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/")
+            }
+            return belongsToGrantedFolder && !FileManager.default.fileExists(atPath: path)
+        }
         save()
         return before - items.count
     }

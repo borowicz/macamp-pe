@@ -5,7 +5,7 @@ import SQLite3
 /// Uses macOS's built-in libsqlite3 in WAL mode with PRAGMA user_version migrations and automatic pre-migration backups.
 /// AppState (session.json) and active player playlists stay in JSON / M3U / PLS.
 public final class LibraryDatabase: @unchecked Sendable {
-    public static let currentSchemaVersion: Int32 = 1
+    public static let currentSchemaVersion: Int32 = 2
     private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     /// How long a write waits for another connection's lock before it fails
     static let busyTimeoutMs = 3000
@@ -30,6 +30,7 @@ public final class LibraryDatabase: @unchecked Sendable {
     public struct LibrarySnapshot {
         public var items: [MediaLibraryItem]
         public var folders: [URL]
+        public var folderGrantIDs: [String: UUID]
         public var views: [LibraryView]
         public var playlists: [LibraryPlaylist]
     }
@@ -167,7 +168,8 @@ public final class LibraryDatabase: @unchecked Sendable {
             added_at REAL NOT NULL,
             PRIMARY KEY (provider_id, station_id)
         );
-        """)
+        """),
+        (2, "ALTER TABLE library_folders ADD COLUMN grant_id TEXT;")
     ]
 
     private func readUserVersion() -> Int32 {
@@ -244,9 +246,12 @@ public final class LibraryDatabase: @unchecked Sendable {
         }
 
         var folders: [URL] = []
-        withStatement("SELECT path FROM library_folders ORDER BY path;") { stmt in
+        var folderGrantIDs: [String: UUID] = [:]
+        withStatement("SELECT path, grant_id FROM library_folders ORDER BY path;") { stmt in
             while sqlite3_step(stmt) == SQLITE_ROW {
-                folders.append(URL(fileURLWithPath: Self.text(stmt, 0)))
+                let path = Self.text(stmt, 0)
+                folders.append(URL(fileURLWithPath: path))
+                if let id = UUID(uuidString: Self.text(stmt, 1)) { folderGrantIDs[path] = id }
             }
         }
 
@@ -275,12 +280,13 @@ public final class LibraryDatabase: @unchecked Sendable {
                 playlists.append(LibraryPlaylist(id: UUID(uuidString: rawID) ?? UUID(), name: Self.text(stmt, 1), tracks: tracksByPlaylist[rawID] ?? []))
             }
         }
-        return LibrarySnapshot(items: items, folders: folders, views: views, playlists: playlists)
+        return LibrarySnapshot(items: items, folders: folders, folderGrantIDs: folderGrantIDs, views: views, playlists: playlists)
     }
 
     /// Replaces the whole library in one transaction: any failed row rolls everything back, so a save never loses data.
     @discardableResult
-    public func saveLibrary(items: [MediaLibraryItem], folders: [URL], views: [LibraryView], playlists: [LibraryPlaylist]) -> Bool {
+    public func saveLibrary(items: [MediaLibraryItem], folders: [URL], folderGrantIDs: [String: UUID] = [:],
+                            views: [LibraryView], playlists: [LibraryPlaylist]) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return transaction {
             exec("DELETE FROM library_items;")
@@ -303,10 +309,13 @@ public final class LibraryDatabase: @unchecked Sendable {
             }
 
             exec("DELETE FROM library_folders;")
-            withStatement("INSERT OR IGNORE INTO library_folders (path) VALUES (?);") { stmt in
+            withStatement("INSERT OR REPLACE INTO library_folders (path, grant_id) VALUES (?,?);") { stmt in
                 for folder in folders {
+                    let path = folder.standardizedFileURL.path
                     sqlite3_reset(stmt)
-                    Self.bind(stmt, 1, folder.standardizedFileURL.path)
+                    Self.bind(stmt, 1, path)
+                    if let id = folderGrantIDs[path] { Self.bind(stmt, 2, id.uuidString) }
+                    else { sqlite3_bind_null(stmt, 2) }
                     step(stmt)
                 }
             }

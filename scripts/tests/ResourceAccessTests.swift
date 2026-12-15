@@ -71,6 +71,10 @@ func resourceAccessTests() {
         assertEqual(readWrite.accessMode, .readWrite, "Write access is explicit")
         assertEqual(bookmarking.createdModes, [.readOnly, .readWrite], "Bookmark options follow access mode")
         assertEqual(store.savedGrants.count, 2, "New grants are stored")
+        assertEqual(manager.grantID(for: sourceURL, kind: .directory), readOnly.id,
+                    "Exact URL resolves only to its persisted directory grant")
+        assertTrue(manager.grantID(for: sourceURL, kind: .file) == nil,
+                   "Resource kind must also match")
 
         do {
             let _: String = try manager.withAccess(to: readOnly.id) { _ -> String in throw CancellationError() }

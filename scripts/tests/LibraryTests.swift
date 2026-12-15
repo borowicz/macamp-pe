@@ -9,6 +9,29 @@ import SwiftUI
 import CGoom
 @testable import MacAmp
 
+private final class FakeLibraryGrantStore: ResourceGrantStore {
+    var grants: [ResourceGrant] = []
+    func load() throws -> [ResourceGrant] { grants }
+    func save(_ grants: [ResourceGrant]) throws { self.grants = grants }
+}
+
+private final class FakeLibraryBookmarking: ResourceBookmarking {
+    private var urls: [Data: URL] = [:]
+    private var sequence = 0
+    func makeBookmark(for url: URL, accessMode: ResourceAccessMode) throws -> Data {
+        sequence += 1
+        let data = Data("library-bookmark-\(sequence)".utf8)
+        urls[data] = url
+        return data
+    }
+    func resolveBookmark(_ data: Data) throws -> (url: URL, isStale: Bool) {
+        guard let url = urls[data] else { throw CocoaError(.fileNoSuchFile) }
+        return (url, false)
+    }
+    func startAccessing(_ url: URL) -> Bool { true }
+    func stopAccessing(_ url: URL) {}
+}
+
 func libraryTests() {
     testGroup("Media Library: Skinned Lists (gen_ml)") {
         typealias Item = SkinnedListController.Item
@@ -122,18 +145,33 @@ func libraryTests() {
         let storeDir = dir.deletingLastPathComponent().appendingPathComponent("library-db-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: storeDir) }
         let store = storeDir.appendingPathComponent("library.sqlite")
+        let manager = try ResourceAccessManager(store: FakeLibraryGrantStore(), bookmarking: FakeLibraryBookmarking())
         let library = MediaLibrary(database: LibraryDatabase(url: store))
-        awaitValue { await library.addDirectory(dir) }
+        let panelLease = try manager.adoptOpenPanelURL(dir)
+        let added = awaitValue { () -> Bool in
+            do { try await library.addDirectory(dir, using: manager); return true }
+            catch { return false }
+        }
+        panelLease.close()
+        assertTrue(added, "Selected folder is bookmarked and scanned")
+        let folderGrantID = manager.grantID(for: dir, kind: .directory)
+        assertEqual(library.folderGrantIDs[dir.standardizedFileURL.path], folderGrantID,
+                    "Library folder stores the exact persistent grant ID")
+        assertEqual(library.foldersRequiringAccess.count, 0, "New folder has an active grant")
         assertEqual(library.items.map { $0.url.lastPathComponent }.sorted(), ["a.wav", "b.wav"], "Scan finds audio files in subfolders, skips others")
         assertTrue(library.items.allSatisfy { abs($0.length - 1) < 0.1 }, "Lengths read")
         assertEqual(library.views.map(\.name), ["Audio", "Video"], "Default views: Local Media ▸ Audio / Video")
         library.createPlaylist(named: "Mix", tracks: [library.items[0].track])
         try FileManager.default.removeItem(at: dir.appendingPathComponent("a.wav"))
-        assertEqual(library.compact(), 1, "Compact removes the missing file")
+        assertEqual(library.compact(using: manager), 1, "Compact checks files only beneath granted folders")
         let reloaded = MediaLibrary(database: LibraryDatabase(url: store))
         assertEqual(reloaded.items.map { $0.url.lastPathComponent }, ["b.wav"], "Library saved and reloaded")
         assertEqual(reloaded.playlists.map(\.name), ["Mix"], "Playlists saved")
         assertEqual(reloaded.folders.map(\.lastPathComponent), ["library"], "Folders remembered for rescans")
+        assertEqual(reloaded.folderGrantIDs[dir.standardizedFileURL.path], folderGrantID,
+                    "Folder grant ID survives SQLite reload")
+        awaitValue { await reloaded.rescan(using: manager) }
+        assertEqual(reloaded.items.map { $0.url.lastPathComponent }, ["b.wav"], "Rescan reacquires its bookmark after reload")
     }
 
     testGroup("Bounded network responses") {
@@ -744,17 +782,20 @@ func libraryTests() {
         let snap = db.loadLibrary()
         assertEqual(snap.items.map(\.title), ["Track"], "Legacy library items imported into SQLite")
         assertEqual(snap.folders.map(\.path), ["/Music"], "Legacy folders imported")
+        let legacyLibrary = MediaLibrary(database: db)
+        assertEqual(legacyLibrary.foldersRequiringAccess.map(\.path), ["/Music"],
+                    "Legacy path-only folders remain visible for explicit reauthorization")
         assertEqual(snap.playlists.map(\.name), ["Favs"], "Legacy playlists imported")
         assertEqual(snap.playlists.first?.tracks.first?.title, "Track", "Legacy playlist tracks imported")
 
         // 2. Schema upgrade v1 -> v2 creates .v1.bak backup, and opening v2 with v1-only migrations is read-only
-        let v2Migrations = LibraryDatabase.defaultMigrations + [(2, "ALTER TABLE library_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")]
-        let upgraded = LibraryDatabase(url: dbURL, migrations: v2Migrations)
-        assertEqual(upgraded.schemaVersion, 2, "Migrated to v2")
-        let backup = dir.appendingPathComponent("library.sqlite.v1.bak")
-        assertTrue(FileManager.default.fileExists(atPath: backup.path), "Pre-migration v1 backup created")
+        let v3Migrations = LibraryDatabase.defaultMigrations + [(3, "ALTER TABLE library_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")]
+        let upgraded = LibraryDatabase(url: dbURL, migrations: v3Migrations)
+        assertEqual(upgraded.schemaVersion, 3, "Migrated to v3 after the grant-ID schema")
+        let backup = dir.appendingPathComponent("library.sqlite.v2.bak")
+        assertTrue(FileManager.default.fileExists(atPath: backup.path), "Pre-migration v2 backup created")
         let olderReader = LibraryDatabase(url: dbURL, migrations: LibraryDatabase.defaultMigrations)
-        assertTrue(olderReader.isReadOnly && olderReader.schemaVersion == 2, "Older build refuses destructive changes on newer DB")
+        assertTrue(olderReader.isReadOnly && olderReader.schemaVersion == 3, "Older build refuses destructive changes on newer DB")
 
         // 3. Multi-source radio parsers: SomaFM, Icecast yp.xml, Custom M3U/PLS
         let somaJSON = #"{"channels":[{"id":"groovesalad","title":"Groove Salad","genre":"ambient|chill","listeners":"1234","playlists":[{"url":"https://somafm.com/groovesalad130.pls","format":"aac","quality":"highest"},{"url":"https://somafm.com/groovesalad.pls","format":"mp3","quality":"highest"}]}]}"#

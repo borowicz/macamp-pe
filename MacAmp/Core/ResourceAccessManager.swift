@@ -14,16 +14,19 @@ public struct ResourceGrant: Codable, Equatable, Identifiable {
     public let id: UUID
     public let bookmarkData: Data
     public let displayName: String
+    /// Locator for matching a grant to an app model; bookmarkData remains the sole authority.
+    public let resourceURL: URL?
     public let kind: ResourceKind
     public let accessMode: ResourceAccessMode
     public let createdAt: Date
     public let updatedAt: Date
 
-    init(id: UUID = UUID(), bookmarkData: Data, displayName: String, kind: ResourceKind,
-         accessMode: ResourceAccessMode, createdAt: Date = Date(), updatedAt: Date = Date()) {
+    init(id: UUID = UUID(), bookmarkData: Data, displayName: String, resourceURL: URL? = nil,
+         kind: ResourceKind, accessMode: ResourceAccessMode, createdAt: Date = Date(), updatedAt: Date = Date()) {
         self.id = id
         self.bookmarkData = bookmarkData
         self.displayName = displayName
+        self.resourceURL = resourceURL?.standardizedFileURL
         self.kind = kind
         self.accessMode = accessMode
         self.createdAt = createdAt
@@ -152,12 +155,24 @@ public final class ResourceAccessManager {
         guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
         let data = try bookmarking.makeBookmark(for: url, accessMode: accessMode)
         let grant = ResourceGrant(bookmarkData: data, displayName: url.lastPathComponent,
-                                  kind: kind, accessMode: accessMode)
+                                  resourceURL: url, kind: kind, accessMode: accessMode)
         var updated = grants
         updated.append(grant)
         try store.save(updated)
         grantsByID[grant.id] = grant
         return grant
+    }
+
+    /// Finds an existing bookmark-backed grant for this exact resource. A path alone never creates access.
+    public func grantID(for url: URL, kind: ResourceKind) -> UUID? {
+        grantsByID.values.first { grant in
+            guard grant.kind == kind else { return false }
+            if let storedURL = grant.resourceURL {
+                return storedURL.standardizedFileURL == url.standardizedFileURL
+            }
+            guard let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData) else { return false }
+            return resolved.url.standardizedFileURL == url.standardizedFileURL
+        }?.id
     }
 
     public func acquire(_ id: UUID) throws -> ScopedAccessLease {
@@ -175,7 +190,7 @@ public final class ResourceAccessManager {
             if resolved.isStale {
                 let refreshedData = try bookmarking.makeBookmark(for: resolved.url, accessMode: grant.accessMode)
                 let refreshed = ResourceGrant(id: grant.id, bookmarkData: refreshedData,
-                                               displayName: grant.displayName, kind: grant.kind,
+                                               displayName: grant.displayName, resourceURL: resolved.url, kind: grant.kind,
                                                accessMode: grant.accessMode, createdAt: grant.createdAt,
                                                updatedAt: Date())
                 try store.save(grants.map { $0.id == id ? refreshed : $0 })

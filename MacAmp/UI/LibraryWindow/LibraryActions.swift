@@ -69,15 +69,28 @@ enum LibraryActions {
         let menu = NSMenu()
         func add(_ title: String, _ action: @escaping () -> Void) { menu.addItem(Win32ClosureMenuItem(title: title, handler: action)) }
         add("Compact library (remove missing items)...") {
-            let removed = MediaLibrary.shared.compact()
-            coordinator.mainView?.marquee.showTemporaryMessage("Library: removed \(removed) missing item(s)")
+            do {
+                let manager = try coordinator.resourceAccessManager()
+                let removed = MediaLibrary.shared.compact(using: manager)
+                coordinator.mainView?.marquee.showTemporaryMessage("Library: removed \(removed) missing item(s)")
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+            }
         }
         menu.addItem(.separator())
         add("Add new view...", addView)
         add("Add new playlist...", createPlaylist)
         menu.addItem(.separator())
         add("Add directory to library...", addDirectory)
-        add("Rescan library folders") { Task { await MediaLibrary.shared.rescan() } }
+        add("Rescan library folders") {
+            Task { @MainActor in
+                do {
+                    await MediaLibrary.shared.rescan(using: try coordinator.resourceAccessManager())
+                } catch {
+                    coordinator.mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+                }
+            }
+        }
         add("Library preferences...") { PreferencesWindow.show(treeItem: .library) }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -90,7 +103,22 @@ enum LibraryActions {
         panel.message = "Add directory to library"
         guard panel.runModal() == .OK else { return }
         let folders = panel.urls
-        Task { for folder in folders { await MediaLibrary.shared.addDirectory(folder) } }
+        Task { @MainActor in
+            do {
+                let manager = try coordinator.resourceAccessManager()
+                for folder in folders {
+                    do {
+                        let panelLease = try manager.adoptOpenPanelURL(folder)
+                        defer { panelLease.close() }
+                        try await MediaLibrary.shared.addDirectory(folder, using: manager)
+                    } catch {
+                        coordinator.mainView?.marquee.showTemporaryMessage("Couldn't add folder: \(error.localizedDescription)")
+                    }
+                }
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Add view: a name and a query (see LibraryQuery), shown as a simple list.
