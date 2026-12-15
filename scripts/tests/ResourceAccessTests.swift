@@ -145,5 +145,14 @@ func resourceAccessTests() {
         panelLease.close()
         panelLease.close()
         assertEqual(bookmarking.stopCount, 5, "Panel scope is stopped once")
+
+        let exactFileURL = nestedTrackURL
+        _ = try! manager.remember(exactFileURL, kind: .file)
+        let exactFileLease = try! manager.acquireReadAccess(for: exactFileURL)
+        assertEqual(exactFileLease?.url, exactFileURL.standardizedFileURL,
+                    "An exact file grant takes precedence over a parent-directory grant")
+        exactFileLease?.close()
+        assertEqual(bookmarking.startCount, 6, "Exact file grant starts once")
+        assertEqual(bookmarking.stopCount, 6, "Exact file grant releases once")
     }
 }

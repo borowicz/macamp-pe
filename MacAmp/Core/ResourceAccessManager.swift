@@ -192,8 +192,10 @@ public final class ResourceAccessManager {
         let targetPath = url.standardizedFileURL.path
 
         let matchingGrant = grantsByID.values.compactMap { grant -> (id: UUID, specificity: Int)? in
-            let resolvedURL = (try? bookmarking.resolveBookmark(grant.bookmarkData))?.url ?? grant.resourceURL
-            guard let rootURL = resolvedURL, rootURL.isFileURL else { return nil }
+            // The locator is only a lookup hint. An unresolvable bookmark never authorizes a path.
+            guard let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData) else { return nil }
+            let rootURL = resolved.url
+            guard rootURL.isFileURL else { return nil }
             let rootPath = rootURL.standardizedFileURL.path
             switch grant.kind {
             case .file:

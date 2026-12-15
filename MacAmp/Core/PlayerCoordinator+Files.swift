@@ -436,12 +436,16 @@ extension PlayerCoordinator {
         do {
             let manager = try resourceAccessManager()
             let leases = try fileURLs.map { try manager.adoptExternalURL($0) }
+            var leasesTransferred = false
+            defer { if !leasesTransferred { leases.forEach { $0.close() } } }
             try rememberSelectedResources(fileURLs, using: manager)
             // Keep the scope while the app finishes launching, rather than storing path-only URLs.
             guard isStarted else {
                 pendingFinderOpens.append((fileURLs, shouldEnqueue, leases))
+                leasesTransferred = true
                 return
             }
+            leasesTransferred = true
             processFinderOpens(fileURLs, enqueue: shouldEnqueue, leases: leases)
         } catch {
             mainView?.marquee.showTemporaryMessage("Couldn't access opened files: \(error.localizedDescription)")
