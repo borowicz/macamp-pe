@@ -122,6 +122,18 @@ extension PlayerCoordinator {
         }
     }
 
+    /// Persists access for an explicitly selected file or directory while its panel scope is active.
+    func rememberSelectedResources(_ urls: [URL], using manager: ResourceAccessManager) throws {
+        for url in urls where url.isFileURL {
+            var isDirectory = ObjCBool(false)
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+                throw ResourceAccessError.accessDenied(url.lastPathComponent)
+            }
+            _ = try manager.remember(url, kind: isDirectory.boolValue ? .directory : .file,
+                                     accessMode: .readOnly)
+        }
+    }
+
     /// File URLs returned by NSOpenPanel; keep the panel's temporary grants alive through scanning and import.
     public func handleDroppedFileURLs(_ urls: [URL], recursive: Bool = true) {
         Task { @MainActor in
@@ -129,6 +141,7 @@ extension PlayerCoordinator {
                 let manager = try resourceAccessManager()
                 let leases = try urls.map { try manager.adoptOpenPanelURL($0) }
                 defer { leases.forEach { $0.close() } }
+                try rememberSelectedResources(urls, using: manager)
 
                 var first = true
                 await collectTracks(fromURLs: urls, recursive: recursive) { batch in
@@ -160,6 +173,7 @@ extension PlayerCoordinator {
                 let manager = try resourceAccessManager()
                 let leases = try urls.map { try manager.adoptExternalURL($0) }
                 defer { leases.forEach { $0.close() } }
+                try rememberSelectedResources(urls, using: manager)
                 var start: Int?
                 var end = index // each batch goes in right after the one before it
                 await collectTracks(fromURLs: urls) { batch in
@@ -422,6 +436,7 @@ extension PlayerCoordinator {
         do {
             let manager = try resourceAccessManager()
             let leases = try fileURLs.map { try manager.adoptExternalURL($0) }
+            try rememberSelectedResources(fileURLs, using: manager)
             // Keep the scope while the app finishes launching, rather than storing path-only URLs.
             guard isStarted else {
                 pendingFinderOpens.append((fileURLs, shouldEnqueue, leases))

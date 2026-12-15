@@ -15,6 +15,8 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
     public let persistence = PersistenceManager.shared
 
     private var cachedResourceAccessManager: ResourceAccessManager?
+    var currentPlaybackGrantLease: ScopedAccessLease?
+
     func resourceAccessManager() throws -> ResourceAccessManager {
         if let cachedResourceAccessManager { return cachedResourceAccessManager }
         let manager = try ResourceAccessManager()

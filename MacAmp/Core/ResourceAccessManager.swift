@@ -185,6 +185,30 @@ public final class ResourceAccessManager {
         }?.id
     }
 
+    /// Returns an active lease for the most specific grant that authorizes a local file URL.
+    /// Exact file grants take precedence over parent directories.
+    public func acquireReadAccess(for url: URL) throws -> ScopedAccessLease? {
+        guard url.isFileURL else { return nil }
+        let targetPath = url.standardizedFileURL.path
+
+        let matchingGrant = grantsByID.values.compactMap { grant -> (id: UUID, specificity: Int)? in
+            let resolvedURL = (try? bookmarking.resolveBookmark(grant.bookmarkData))?.url ?? grant.resourceURL
+            guard let rootURL = resolvedURL, rootURL.isFileURL else { return nil }
+            let rootPath = rootURL.standardizedFileURL.path
+            switch grant.kind {
+            case .file:
+                return rootPath == targetPath ? (grant.id, Int.max) : nil
+            case .directory:
+                let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+                let containsTarget = targetPath == rootPath || targetPath.hasPrefix(prefix)
+                return containsTarget ? (grant.id, rootPath.count) : nil
+            }
+        }.max { $0.specificity < $1.specificity }
+
+        guard let matchingGrant else { return nil }
+        return try acquire(matchingGrant.id)
+    }
+
     public func acquire(_ id: UUID) throws -> ScopedAccessLease {
         guard let grant = grantsByID[id] else { throw ResourceAccessError.grantNotFound(id) }
         let resolved = try bookmarking.resolveBookmark(grant.bookmarkData)
@@ -229,6 +253,9 @@ public final class ResourceAccessManager {
                                  accessMode: ResourceAccessMode = .readOnly) throws -> ScopedAccessLease {
         guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
         let didStart = bookmarking.startAccessing(url)
+        guard didStart || FileManager.default.isReadableFile(atPath: url.path) else {
+            throw ResourceAccessError.accessDenied(url.lastPathComponent)
+        }
         return ScopedAccessLease(url: url, accessMode: accessMode) { [bookmarking] url in
             if didStart { bookmarking.stopAccessing(url) }
         }

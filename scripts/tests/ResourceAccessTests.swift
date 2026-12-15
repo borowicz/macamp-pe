@@ -78,6 +78,13 @@ func resourceAccessTests() {
         assertEqual(store.savedGrants.count, 2, "New grants are stored")
         assertEqual(manager.grantID(for: sourceURL, kind: .directory), readOnly.id,
                     "Exact URL resolves only to its persisted directory grant")
+        let nestedTrackURL = sourceURL.appendingPathComponent("Album/track.mp3")
+        let nestedLease = try! manager.acquireReadAccess(for: nestedTrackURL)
+        assertEqual(nestedLease?.url, sourceURL.standardizedFileURL,
+                    "A directory grant authorizes a descendant after bookmark resolution")
+        nestedLease?.close()
+        assertTrue(try! manager.acquireReadAccess(for: URL(fileURLWithPath: "/tmp/Outside/track.mp3")) == nil,
+                   "An unrelated path is not authorized by the directory grant")
         assertTrue(manager.grantID(for: sourceURL, kind: .file) == nil,
                    "Resource kind must also match")
         let sameGrant = try! manager.remember(sourceURL, kind: .directory)
@@ -86,16 +93,16 @@ func resourceAccessTests() {
                    "Re-selecting a resource refreshes its bookmark")
         assertEqual(store.savedGrants.count, 2, "Re-selection does not duplicate grant records")
         let externalLease = try! manager.adoptExternalURL(sourceURL)
-        assertEqual(bookmarking.startCount, 1, "External URL scope is started")
+        assertEqual(bookmarking.startCount, 2, "External URL and nested grant scopes are started")
         externalLease.close()
-        assertEqual(bookmarking.stopCount, 1, "External URL scope is balanced")
+        assertEqual(bookmarking.stopCount, 2, "External URL scope is balanced after nested grant close")
 
         do {
             let _: String = try manager.withAccess(to: readOnly.id) { _ -> String in throw CancellationError() }
             assertTrue(false, "The operation must propagate cancellation")
         } catch is CancellationError {
-            assertEqual(bookmarking.startCount, 2, "The grant starts once")
-            assertEqual(bookmarking.stopCount, 2, "The scope closes on error")
+            assertEqual(bookmarking.startCount, 3, "The grant starts once")
+            assertEqual(bookmarking.stopCount, 3, "The scope closes on error")
         } catch {
             assertTrue(false, "Unexpected error: \(error)")
         }
@@ -107,7 +114,7 @@ func resourceAccessTests() {
         assertTrue(refreshed.bookmarkData != originalData, "Stale bookmark data is replaced")
         assertEqual(bookmarking.createdModes.last, Optional(.readOnly), "Refresh preserves read-only mode")
         lease.close()
-        assertEqual(bookmarking.stopCount, 3, "The lease releases the scope")
+        assertEqual(bookmarking.stopCount, 4, "The lease releases the scope")
 
         bookmarking.stale = false
         bookmarking.canStartAccessing = false
@@ -116,7 +123,7 @@ func resourceAccessTests() {
             assertTrue(false, "Access denial must be reported")
         } catch ResourceAccessError.accessDenied(let name) {
             assertEqual(name, "MacAmp-Test-Output", "The denied resource is identified")
-            assertEqual(bookmarking.stopCount, 3, "A failed start is not stopped")
+            assertEqual(bookmarking.stopCount, 4, "A failed start is not stopped")
         } catch {
             assertTrue(false, "Unexpected error: \(error)")
         }
@@ -134,9 +141,9 @@ func resourceAccessTests() {
 
         bookmarking.canStartAccessing = true
         let panelLease = try! manager.adoptOpenPanelURL(sourceURL)
-        assertEqual(bookmarking.startCount, 4, "Panel scope is not started twice")
+        assertEqual(bookmarking.startCount, 5, "Panel scope is not started twice")
         panelLease.close()
         panelLease.close()
-        assertEqual(bookmarking.stopCount, 4, "Panel scope is stopped once")
+        assertEqual(bookmarking.stopCount, 5, "Panel scope is stopped once")
     }
 }
