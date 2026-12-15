@@ -541,12 +541,25 @@ func playlistTests() {
         store.remove(Set(store.items.map(\.id)))
         let song = TrackItem(url: URL(fileURLWithPath: "/tmp/Кино - Кукушка.mp3"), title: "Кукушка", artist: "Кино", duration: 401)
         let radio = TrackItem.entry(url: URL(string: "http://radio.example.com:8000/stream")!, title: "Radio")
+        let linkedBookmark = Bookmark(title: "Linked", url: song.url, grantID: UUID())
+        let linkedData = try JSONEncoder().encode(linkedBookmark)
+        let linkedDecoded = try JSONDecoder().decode(Bookmark.self, from: linkedData)
+        assertEqual(linkedDecoded, linkedBookmark, "Bookmark's persistent grant ID round-trips")
+        var legacyBookmarkJSON = (try JSONSerialization.jsonObject(with: JSONEncoder().encode(Bookmark(title: "Legacy", url: song.url)))) as! [String: Any]
+        legacyBookmarkJSON.removeValue(forKey: "grantID")
+        let legacyBookmarkData = try JSONSerialization.data(withJSONObject: legacyBookmarkJSON)
+        let legacyBookmark = try JSONDecoder().decode(Bookmark.self, from: legacyBookmarkData)
+        assertTrue(legacyBookmark.grantID == nil, "Bookmarks in older session.json files decode without a grant ID")
         store.add([song, radio, song])
         assertEqual(store.items.map(\.title), ["Кино - Кукушка", "Radio"], "Bookmarks use the playlist title; a file isn't added twice")
+        assertTrue(store.items.allSatisfy { $0.grantID == nil },
+                   "Bookmarks added without a ResourceAccessManager remain explicitly unlinked")
         assertEqual(PersistenceManager.shared.state.bookmarks.count, 2, "Bookmarks saved with the session")
         let data = try JSONEncoder().encode(PersistenceManager.shared.state)
         let decoded = try JSONDecoder().decode(AppState.self, from: data)
         assertEqual(decoded.bookmarks.map(\.url), [song.url, radio.url], "Bookmarks round-trip through session.json")
+        assertEqual(decoded.bookmarks.map(\.grantID), [nil, nil],
+                    "Legacy-style bookmarks retain their missing grant relationship after session decoding")
         var edited = store.items[1]
         edited.title = "My Radio"
         store.update(edited)

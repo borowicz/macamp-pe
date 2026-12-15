@@ -107,6 +107,7 @@ struct BookmarksSection: View {
                     Win32Button("Edit", width: 75) { if let first = selected.first { edit(first) } }
                     Win32Button("Remove", width: 75) { store.remove(selection); selection = [] }
                     Spacer().frame(width: 8)
+                    Win32Button("Restore Access", width: 92) { PlayerCoordinator.shared.restoreBookmarkAccess(selected) }
                     Win32Button("Open", width: 75) { PlayerCoordinator.shared.openBookmarks(selected, enqueue: false) }
                     Win32Button("Enqueue", width: 75) { PlayerCoordinator.shared.openBookmarks(selected, enqueue: true) }
                     Spacer(minLength: 0)
@@ -148,7 +149,11 @@ struct BookmarksSection: View {
         guard !file.isEmpty else { return }
         var updated = bookmark
         updated.title = title.isEmpty ? bookmark.title : title
-        updated.url = file.contains("://") ? (URL(string: file) ?? bookmark.url) : URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
+        let updatedURL = file.contains("://")
+            ? (URL(string: file) ?? bookmark.url)
+            : URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
+        if updatedURL != bookmark.url { updated.grantID = nil }
+        updated.url = updatedURL
         store.update(updated)
     }
 }

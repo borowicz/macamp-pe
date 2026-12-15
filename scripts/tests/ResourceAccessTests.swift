@@ -147,10 +147,14 @@ func resourceAccessTests() {
         assertEqual(bookmarking.stopCount, 5, "Panel scope is stopped once")
 
         let exactFileURL = nestedTrackURL
-        _ = try! manager.remember(exactFileURL, kind: .file)
+        let exactFileGrant = try! manager.remember(exactFileURL, kind: .file)
+        assertEqual(manager.grantID(authorizingReadAccessTo: exactFileURL), exactFileGrant.id,
+                    "Exact file grant ID takes precedence over its parent directory grant")
         let exactFileLease = try! manager.acquireReadAccess(for: exactFileURL)
         assertEqual(exactFileLease?.url, exactFileURL.standardizedFileURL,
                     "An exact file grant takes precedence over a parent-directory grant")
+        assertEqual(manager.grantID(authorizingReadAccessTo: sourceURL.appendingPathComponent("another.mp3")),
+                    readOnly.id, "A bookmark can reference the nearest authorized parent-directory grant")
         exactFileLease?.close()
         assertEqual(bookmarking.startCount, 6, "Exact file grant starts once")
         assertEqual(bookmarking.stopCount, 6, "Exact file grant releases once")

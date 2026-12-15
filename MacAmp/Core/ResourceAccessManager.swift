@@ -185,14 +185,13 @@ public final class ResourceAccessManager {
         }?.id
     }
 
-    /// Returns an active lease for the most specific grant that authorizes a local file URL.
-    /// Exact file grants take precedence over parent directories.
-    public func acquireReadAccess(for url: URL) throws -> ScopedAccessLease? {
+    /// Returns the ID of the most specific resolved bookmark that grants read access to a local file URL.
+    /// Exact file grants take precedence over parent directories. The stored URL locator is never authority.
+    public func grantID(authorizingReadAccessTo url: URL) -> UUID? {
         guard url.isFileURL else { return nil }
         let targetPath = url.standardizedFileURL.path
 
         let matchingGrant = grantsByID.values.compactMap { grant -> (id: UUID, specificity: Int)? in
-            // The locator is only a lookup hint. An unresolvable bookmark never authorizes a path.
             guard let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData) else { return nil }
             let rootURL = resolved.url
             guard rootURL.isFileURL else { return nil }
@@ -206,9 +205,13 @@ public final class ResourceAccessManager {
                 return containsTarget ? (grant.id, rootPath.count) : nil
             }
         }.max { $0.specificity < $1.specificity }
+        return matchingGrant?.id
+    }
 
-        guard let matchingGrant else { return nil }
-        return try acquire(matchingGrant.id)
+    /// Returns an active lease for the most specific grant that authorizes a local file URL.
+    public func acquireReadAccess(for url: URL) throws -> ScopedAccessLease? {
+        guard let id = grantID(authorizingReadAccessTo: url) else { return nil }
+        return try acquire(id)
     }
 
     public func acquire(_ id: UUID) throws -> ScopedAccessLease {
