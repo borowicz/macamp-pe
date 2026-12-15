@@ -160,13 +160,36 @@ Create an independent macOS project under `SandboxSpike/`, defined by `project.y
 
 Stage 0 exit criteria: written test output on a real macOS sandboxed build, including the observed child-process result and Activity Monitor Sandbox column checks for the app, service and child.
 
-### Stage 1 — Resource Access Layer
+### Stage 1 — Resource Access Layer (implemented; validation pending)
 
-Implement `ResourceAccessManager`, `ResourceGrantStore`, `ScopedAccessLease` and test doubles in the production app. Add unit tests for bookmark lifecycle, stale refresh, revoked/unavailable grants, cancellation cleanup and read/write mode.
+Implemented in the production app:
 
-### Stage 2 — file model and migration
+- `ResourceAccessManager`, `ResourceGrantStore`, `ScopedAccessLease` and bookmark/store test doubles.
+- Persistent grants in `resource-grants.json`, with 0600 file permissions; the bookmark is the authorization token. The optional `resourceURL` is lookup metadata only.
+- Explicit `readOnly` (default) and `readWrite` access modes, stale-bookmark refresh, revocation and balanced scope cleanup.
+- Re-selection refreshes the bookmark under the existing grant ID rather than leaving duplicate records.
+- `adoptOpenPanelURL` adopts the temporary scope supplied by a successful open/save panel; `adoptExternalURL` handles Finder and pasteboard URLs.
 
-Migrate Media Library, bookmarks, playlists, skins and export destinations to grant-based access. Add one-time import from the current non-container data directory. Keep the production app unsandboxed during this phase.
+Fake tests cover JSON compatibility, file permissions, modes, exact grant identity, stale refresh, denial, revocation and cleanup. The tests are wired into the project test runner, but have **not been executed**.
+
+### Stage 2 — file model and migration (in progress)
+
+Implemented so far:
+
+- SQLite schema v2 adds nullable `library_folders.grant_id`. Existing path-only rows are preserved but do not become authorized; they are exposed through `foldersRequiringAccess` for explicit repair.
+- Media Library add, rescan and compact operations acquire bookmark-backed directory scopes. Compaction checks only files under folders for which access was successfully acquired.
+- `NSOpenPanel`, Finder / Open With / Services and playlist drag-and-drop retain native file URLs and their temporary scopes through import.
+- Explicitly selected local files and folders are persisted as read-only grants. Playback resolves the exact file grant or the nearest parent-directory grant and retains its lease across the active track.
+- Skin chooser installation runs while its panel scope is active.
+
+Still outstanding before Stage 2 can be considered complete:
+
+- The app's saved Bookmarks model and older saved playlist entries do not yet carry an explicit grant relationship. They work only when a matching persistent resource grant already exists or the current unsandboxed process can read the path; otherwise they need an explicit re-selection.
+- M3U/PLS/CUE references remain untrusted playlist data. Selecting a playlist grants access to the playlist file only; referenced local tracks are **not** automatically granted. The user must separately select the file or its containing folder.
+- Disk Writer, tag editing, export destinations and other write operations are not yet integrated with explicit `readWrite` grants.
+- The legacy path-only Media Library folders have a repair state but do not yet have a complete reauthorization UI.
+
+The production app remains unsandboxed throughout Stage 2. Do not enable production entitlements until all file consumers and write paths have been migrated and macOS regression tests pass.
 
 ### Stage 3 — XPC and plug-in API 3
 
@@ -237,5 +260,7 @@ Enable App Sandbox in Release only after all prior exit criteria pass. Verify cl
 - 13 Dec 2026: bounded helper staging to a 64 KiB file sample. The spike verifies read access without duplicating potentially large media files into the helper container.
 - 13 Dec 2026: added a negative-scope probe: after resolving the selected-folder bookmark, the XPC service tries to list the parent directory and reports whether access is denied. Child executable resolution now uses the XPC service bundle's executable URL rather than assuming an `argv[0]` format.
 - Apple documentation confirms that `options: []` is the documented way to create a temporary interprocess bookmark for XPC transfer; persistent access after relaunch is a separate `withSecurityScope` app-scoped bookmark flow. The source comments and spike output use this distinction.
-
-- Validation limitation: the current execution environment is Linux and has no Xcode, AppKit or macOS sandbox runtime. The YAML has been parsed and its XcodeGen target/dependency topology checked statically; the generated project, Xcode build and runtime observations remain pending on macOS.
+- 15 Dec 2026: completed the first production Resource Access Layer integration on `feat/app-sandbox-architecture`. Added optional bookmark locator metadata with backward-compatible JSON decoding, SQLite v2 folder-to-grant IDs, and grant-aware Media Library add/rescan/compact operations.
+- 15 Dec 2026: kept file URLs and temporary scopes through open-panel, Finder / Open With / Services and playlist drag-and-drop flows. Explicitly selected files/folders now create persistent read-only grants; playback acquires the exact file or nearest parent-directory grant and retains the lease until track replacement or stop.
+- 15 Dec 2026: preserved legacy path-only library rows as unauthorized repair candidates. Playlist references and write operations remain intentionally ungranted until separately authorized; no read-only grant is silently upgraded to read/write.
+- Validation limitation: this execution environment is Linux and has no Xcode, AppKit or macOS sandbox runtime. The test cases were added/updated but **not run**; Xcode build, signing and runtime observations remain pending on macOS. The production app remains unsandboxed.
