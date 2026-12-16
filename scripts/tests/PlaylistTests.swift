@@ -608,6 +608,20 @@ func playlistTests() {
                    "A sibling with a shared path prefix is not inside the selected folder")
         assertTrue(PlayerCoordinator.isWithinExplicitDirectoryGrant(sibling, authorizedDirectories: []),
                    "Legacy unsandboxed scanner callers keep their existing behavior")
+        let musicRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-playlist-selection-test", isDirectory: true)
+        try? FileManager.default.removeItem(at: musicRoot)
+        try! FileManager.default.createDirectory(at: musicRoot, withIntermediateDirectories: true)
+        let selectedWAV = musicRoot.appendingPathComponent("album.wav")
+        FileManager.default.createFile(atPath: selectedWAV.path, contents: Data())
+        let targetFLAC = musicRoot.appendingPathComponent("album.flac")
+        assertTrue(PlayerCoordinator.selectedResourceCoversPlaylistEntry(selectedURL: selectedWAV, targetURL: targetFLAC),
+                   "Selecting a converted audio sibling authorizes the CUE's same-stem source")
+        assertTrue(!PlayerCoordinator.selectedResourceCoversPlaylistEntry(
+            selectedURL: musicRoot.appendingPathComponent("other.wav"), targetURL: targetFLAC),
+            "A different audio file cannot authorize a CUE entry")
+        assertTrue(!PlayerCoordinator.selectedResourceCoversPlaylistEntry(
+            selectedURL: selectedWAV, targetURL: musicRoot.appendingPathComponent("album.txt")),
+            "An unrelated extension cannot use the CUE alternative-audio exception")
     }
 
     testGroup("CUE Sheets") {

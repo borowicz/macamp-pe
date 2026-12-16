@@ -381,29 +381,6 @@ extension PlayerCoordinator {
         }
         localEntries.forEach(acquireScope)
 
-        func isCovered(by selectedURL: URL, targetURL: URL) -> Bool {
-            guard selectedURL.isFileURL, targetURL.isFileURL else { return false }
-            var isDirectory = ObjCBool(false)
-            guard FileManager.default.fileExists(atPath: selectedURL.path, isDirectory: &isDirectory) else { return false }
-            let selectedPath = selectedURL.standardizedFileURL.resolvingSymlinksInPath().path
-            let targetPath = targetURL.standardizedFileURL.resolvingSymlinksInPath().path
-            if isDirectory.boolValue {
-                let prefix = selectedPath.hasSuffix("/") ? selectedPath : selectedPath + "/"
-                return targetPath == selectedPath || targetPath.hasPrefix(prefix)
-            }
-            if targetPath == selectedPath { return true }
-
-            // CUE may name the original rip extension while the user selects its converted sibling
-            // (e.g. album.flac in the sheet, album.wav on disk). Treat the matching audio file as
-            // an explicit choice, but never expand this to the containing directory.
-            let selectedExtension = selectedURL.pathExtension.lowercased()
-            let targetExtension = targetURL.pathExtension.lowercased()
-            guard AppConstants.Audio.supportedExtensions.contains(selectedExtension),
-                  AppConstants.Audio.supportedExtensions.contains(targetExtension) else { return false }
-            return selectedURL.deletingPathExtension().standardizedFileURL.resolvingSymlinksInPath().path
-                == targetURL.deletingPathExtension().standardizedFileURL.resolvingSymlinksInPath().path
-        }
-
         let needingSelection = localEntries.filter { !authorizedEntryIDs.contains($0.id) }
         if !needingSelection.isEmpty {
             let panel = NSOpenPanel()
@@ -415,7 +392,10 @@ extension PlayerCoordinator {
             panel.message = "Playlist paths are untrusted. Select the local audio files or folders MacAmp may read; unselected local entries will be skipped."
             if panel.runModal() == .OK {
                 let relevantSelections = panel.urls.filter { selected in
-                    needingSelection.contains { isCovered(by: selected, targetURL: $0.url.withoutPlaybackRange) }
+                    needingSelection.contains {
+                        Self.selectedResourceCoversPlaylistEntry(selectedURL: selected,
+                                                                  targetURL: $0.url.withoutPlaybackRange)
+                    }
                 }
                 var panelLeases: [ScopedAccessLease] = []
                 defer { panelLeases.forEach { $0.close() } }
@@ -456,6 +436,28 @@ extension PlayerCoordinator {
         }
         defer { scopeLeases.values.forEach { $0.close() } }
         return (await TrackItem.resolveAll(authorizedEntries), skippedLocalCount)
+    }
+
+    /// Whether a user-selected file/folder explicitly covers one playlist entry.
+    /// A same-stem alternative audio extension is accepted for CUE converted-rip references.
+    nonisolated static func selectedResourceCoversPlaylistEntry(selectedURL: URL, targetURL: URL) -> Bool {
+        guard selectedURL.isFileURL, targetURL.isFileURL else { return false }
+        var isDirectory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: selectedURL.path, isDirectory: &isDirectory) else { return false }
+
+        let selected = selectedURL.standardizedFileURL.resolvingSymlinksInPath()
+        let target = targetURL.standardizedFileURL.resolvingSymlinksInPath()
+        if isDirectory.boolValue {
+            let prefix = selected.path.hasSuffix("/") ? selected.path : selected.path + "/"
+            return target.path == selected.path || target.path.hasPrefix(prefix)
+        }
+        if target.path == selected.path { return true }
+
+        let selectedExtension = selected.pathExtension.lowercased()
+        let targetExtension = target.pathExtension.lowercased()
+        guard AppConstants.Audio.supportedExtensions.contains(selectedExtension),
+              AppConstants.Audio.supportedExtensions.contains(targetExtension) else { return false }
+        return selected.deletingPathExtension().path == target.deletingPathExtension().path
     }
 
     /// Local paths inside a user-selected directory. Used for CUE FILE lines found during a recursive scan.
