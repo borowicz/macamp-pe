@@ -357,7 +357,10 @@ extension PlayerCoordinator {
 
         // The lease URL is the granted root (often a parent directory), not necessarily the playlist file.
         var entries = await PlaylistIO.loadEntries(from: playlistURL, authorizedDirectories: [])
-        let localEntries = entries.filter { $0.url.isFileURL }
+        let supportedExtensions = AppConstants.Audio.supportedExtensions
+        let localEntries = entries.filter {
+            $0.url.isFileURL && supportedExtensions.contains($0.url.pathExtension.lowercased())
+        }
         var scopeLeases: [String: ScopedAccessLease] = [:]
         var authorizedEntryIDs = Set<UUID>()
 
@@ -436,12 +439,16 @@ extension PlayerCoordinator {
         entries.filter { $0.url.isFileURL }.forEach(acquireScope)
 
         var authorizedEntries: [TrackItem] = []
-        var skippedLocalCount = 0
+        let unsupportedLocalCount = entries.filter {
+            $0.url.isFileURL && !supportedExtensions.contains($0.url.pathExtension.lowercased())
+        }.count
+        var skippedLocalCount = unsupportedLocalCount
         for entry in entries {
             guard entry.url.isFileURL else {
                 authorizedEntries.append(entry) // HTTP(S) streams do not need a local grant
                 continue
             }
+            guard supportedExtensions.contains(entry.url.pathExtension.lowercased()) else { continue }
             let fileURL = entry.url.withoutPlaybackRange
             guard authorizedEntryIDs.contains(entry.id),
                   FileManager.default.fileExists(atPath: fileURL.path) else {
