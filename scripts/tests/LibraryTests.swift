@@ -168,6 +168,18 @@ func libraryTests() {
         assertEqual(library.items.map { $0.url.lastPathComponent }.sorted(), ["a.wav", "b.wav"], "Scan finds audio files in subfolders, skips others")
         assertEqual(MediaLibrary.audioFiles(in: dir).map(\.lastPathComponent).sorted(), ["a.wav", "b.wav"],
                     "Library scans skip file and directory symlinks that point outside the selected folder")
+        let linkedRoot = dir.deletingLastPathComponent().appendingPathComponent("library-root-link-\\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: linkedRoot) }
+        try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: dir)
+        assertTrue(MediaLibrary.audioFiles(in: linkedRoot).isEmpty,
+                   "A selected root symlink is not recursively scanned")
+        let linkedRootLease = try manager.adoptOpenPanelURL(linkedRoot)
+        let linkedRootAdded = awaitValue { () -> Bool in
+            do { try await library.addDirectory(linkedRoot, using: manager); return true }
+            catch { return false }
+        }
+        linkedRootLease.close()
+        assertTrue(!linkedRootAdded, "A symlink cannot be persisted as a Media Library root")
         assertTrue(library.items.allSatisfy { abs($0.length - 1) < 0.1 }, "Lengths read")
         assertEqual(library.views.map(\.name), ["Audio", "Video"], "Default views: Local Media ▸ Audio / Video")
         library.createPlaylist(named: "Mix", tracks: [library.items[0].track])
