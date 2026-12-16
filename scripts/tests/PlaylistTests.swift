@@ -595,6 +595,17 @@ func playlistTests() {
         assertTrue(PrefTreeItem.bookmarks.parent == nil, "Bookmarks is a top-level page, as in 2.95")
     }
 
+    testGroup("Playlist local-entry filtering") {
+        assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/song.mp3")),
+                   "A supported local audio file is eligible for playlist import")
+        assertTrue(!PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/secrets.txt")),
+                   "A local non-media document is not eligible for playlist metadata reads")
+        assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(string: "https://radio.example.com/live")!),
+                   "Remote stream URLs do not require a local file extension grant")
+        assertTrue(!PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/folder.mp3")),
+                   "Directory validation remains a separate post-grant check")
+    }
+
     testGroup("CUE source authorization boundaries") {
         let root = URL(fileURLWithPath: "/tmp/selected-music", isDirectory: true)
         let nested = root.appendingPathComponent("Artist/album.flac")

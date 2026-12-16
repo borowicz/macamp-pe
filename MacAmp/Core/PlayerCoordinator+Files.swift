@@ -357,9 +357,8 @@ extension PlayerCoordinator {
 
         // The lease URL is the granted root (often a parent directory), not necessarily the playlist file.
         var entries = await PlaylistIO.loadEntries(from: playlistURL, authorizedDirectories: [])
-        let supportedExtensions = AppConstants.Audio.supportedExtensions
         let localEntries = entries.filter {
-            $0.url.isFileURL && supportedExtensions.contains($0.url.pathExtension.lowercased())
+            $0.url.isFileURL && Self.isSupportedPlaylistEntry($0.url)
         }
         var scopeLeases: [String: ScopedAccessLease] = [:]
         var authorizedEntryIDs = Set<UUID>()
@@ -440,7 +439,7 @@ extension PlayerCoordinator {
 
         var authorizedEntries: [TrackItem] = []
         let unsupportedLocalCount = entries.filter {
-            $0.url.isFileURL && !supportedExtensions.contains($0.url.pathExtension.lowercased())
+            $0.url.isFileURL && !Self.isSupportedPlaylistEntry($0.url)
         }.count
         var skippedLocalCount = unsupportedLocalCount
         for entry in entries {
@@ -448,10 +447,12 @@ extension PlayerCoordinator {
                 authorizedEntries.append(entry) // HTTP(S) streams do not need a local grant
                 continue
             }
-            guard supportedExtensions.contains(entry.url.pathExtension.lowercased()) else { continue }
+            guard Self.isSupportedPlaylistEntry(entry.url) else { continue }
             let fileURL = entry.url.withoutPlaybackRange
+            var isDirectory = ObjCBool(false)
             guard authorizedEntryIDs.contains(entry.id),
-                  FileManager.default.fileExists(atPath: fileURL.path) else {
+                  FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue else {
                 skippedLocalCount += 1
                 continue
             }
@@ -459,6 +460,12 @@ extension PlayerCoordinator {
         }
         defer { scopeLeases.values.forEach { $0.close() } }
         return (await TrackItem.resolveAll(authorizedEntries), skippedLocalCount)
+    }
+
+    /// Local playlist files must be media formats the app can process; remote stream URLs remain valid.
+    nonisolated static func isSupportedPlaylistEntry(_ url: URL) -> Bool {
+        guard url.isFileURL else { return true }
+        return AppConstants.Audio.supportedExtensions.contains(url.pathExtension.lowercased())
     }
 
     /// Whether a user-selected file/folder explicitly covers one playlist entry.
