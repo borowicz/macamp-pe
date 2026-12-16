@@ -142,7 +142,7 @@ func libraryTests() {
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("sub"), withIntermediateDirectories: true)
         let src = try makeTestWAV(named: "lib-src.wav", seconds: 1.0)
         for name in ["a.wav", "sub/b.wav", "notes.txt"] { try FileManager.default.copyItem(at: src, to: dir.appendingPathComponent(name)) }
-        let outside = dir.deletingLastPathComponent().appendingPathComponent("library-outside-\\(UUID().uuidString)", isDirectory: true)
+        let outside = dir.deletingLastPathComponent().appendingPathComponent("library-outside-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: outside) }
         let outsideAudio = outside.appendingPathComponent("outside.wav")
@@ -166,7 +166,7 @@ func libraryTests() {
                     "Library folder stores the exact persistent grant ID")
         assertEqual(library.foldersRequiringAccess.count, 0, "New folder has an active grant")
         assertEqual(library.items.map { $0.url.lastPathComponent }.sorted(), ["a.wav", "b.wav"], "Scan finds audio files in subfolders, skips others")
-        assertEqual(MediaLibrary.audioFiles(in: dir).map(\\.lastPathComponent).sorted(), ["a.wav", "b.wav"],
+        assertEqual(MediaLibrary.audioFiles(in: dir).map(\.lastPathComponent).sorted(), ["a.wav", "b.wav"],
                     "Library scans skip file and directory symlinks that point outside the selected folder")
         assertTrue(library.items.allSatisfy { abs($0.length - 1) < 0.1 }, "Lengths read")
         assertEqual(library.views.map(\.name), ["Audio", "Video"], "Default views: Local Media ▸ Audio / Video")
@@ -184,14 +184,14 @@ func libraryTests() {
 
         // A legacy database can still have a folder path but no grant ID. Re-selecting that exact
         // folder uses addDirectory's existing upsert path to persist a grant and rescan without losing items.
-        let legacyStoreDir = dir.deletingLastPathComponent().appendingPathComponent("legacy-library-db-\\(UUID().uuidString)", isDirectory: true)
+        let legacyStoreDir = dir.deletingLastPathComponent().appendingPathComponent("legacy-library-db-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: legacyStoreDir) }
         let legacyDatabase = LibraryDatabase(url: legacyStoreDir.appendingPathComponent("library.sqlite"))
         assertTrue(legacyDatabase.saveLibrary(items: reloaded.items, folders: [dir], folderGrantIDs: [:],
                                               views: reloaded.views, playlists: reloaded.playlists),
                    "Legacy path-only folder row is written without a grant relationship")
         let legacyLibrary = MediaLibrary(database: legacyDatabase)
-        assertEqual(legacyLibrary.foldersRequiringAccess.map(\\.standardizedFileURL.path), [dir.standardizedFileURL.path],
+        assertEqual(legacyLibrary.foldersRequiringAccess.map(\.standardizedFileURL.path), [dir.standardizedFileURL.path],
                     "A path-only legacy folder is shown as requiring access")
         let repairPanelLease = try manager.adoptOpenPanelURL(dir)
         let repaired = awaitValue { () -> Bool in
@@ -204,7 +204,7 @@ func libraryTests() {
                    "The restored folder has a saved grant ID")
         assertTrue(legacyLibrary.foldersRequiringAccess.isEmpty,
                    "The repaired legacy folder no longer requires access")
-        assertEqual(legacyLibrary.items.map(\\.url.lastPathComponent), ["b.wav"],
+        assertEqual(legacyLibrary.items.map(\.url.lastPathComponent), ["b.wav"],
                     "Repair preserves the existing library rows and rescans the original folder")
     }
 

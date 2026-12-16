@@ -268,8 +268,8 @@ private struct LibraryFolderAccessRepairSection: View {
         panel.message = "Select this same Media Library folder to restore its saved read access."
         guard panel.runModal() == .OK, let selected = panel.url else { return }
 
-        let expectedPath = folder.standardizedFileURL.resolvingSymlinksInPath().path
-        let selectedPath = selected.standardizedFileURL.resolvingSymlinksInPath().path
+        let expectedPath = folder.standardizedFileURL.path
+        let selectedPath = selected.standardizedFileURL.path
         guard selected.isFileURL, selectedPath == expectedPath else {
             status = "Select the original folder. To use a different location, add it as a new Library folder."
             return
