@@ -212,9 +212,42 @@ public final class ResourceAccessManager {
     }
 
     /// Returns an active lease for the most specific grant that authorizes a local file URL.
+    /// If that bookmark can no longer start a scope, broader matching grants are tried next.
+    /// A parent directory is still explicit user authority for its descendants; this fallback is
+    /// intentionally not used by acquireReadAccess(toDirectory:), which requires an exact volume grant.
     public func acquireReadAccess(for url: URL) throws -> ScopedAccessLease? {
-        guard let id = grantID(authorizingReadAccessTo: url) else { return nil }
-        return try acquire(id)
+        guard url.isFileURL else { return nil }
+        let targetPath = url.standardizedFileURL.path
+        let candidates = grantsByID.values.compactMap { grant -> (grant: ResourceGrant, specificity: Int)? in
+            guard let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData),
+                  resolved.url.isFileURL else { return nil }
+            let rootPath = resolved.url.standardizedFileURL.path
+            switch grant.kind {
+            case .file:
+                return rootPath == targetPath ? (grant, Int.max) : nil
+            case .directory:
+                let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+                let containsTarget = targetPath == rootPath || targetPath.hasPrefix(prefix)
+                return containsTarget ? (grant, rootPath.count) : nil
+            }
+        }.sorted { lhs, rhs in
+            if lhs.specificity != rhs.specificity { return lhs.specificity > rhs.specificity }
+            if lhs.grant.accessMode != rhs.grant.accessMode {
+                return lhs.grant.accessMode == .readOnly
+            }
+            return lhs.grant.updatedAt > rhs.grant.updatedAt
+        }
+
+        var lastError: Error?
+        for candidate in candidates {
+            do {
+                return try acquire(candidate.grant.id)
+            } catch {
+                lastError = error
+            }
+        }
+        if let lastError { throw lastError }
+        return nil
     }
 
     /// Acquires an exact, persisted read-only directory grant.

@@ -18,6 +18,7 @@ private final class FakeResourceBookmarking: ResourceBookmarking {
     private var nextBookmark = 0
     var stale = false
     var canStartAccessing = true
+    var deniedPaths = Set<String>()
     private(set) var createdModes: [ResourceAccessMode] = []
     private(set) var startCount = 0
     private(set) var stopCount = 0
@@ -35,7 +36,7 @@ private final class FakeResourceBookmarking: ResourceBookmarking {
     }
     func startAccessing(_ url: URL) -> Bool {
         startCount += 1
-        return canStartAccessing
+        return canStartAccessing && !deniedPaths.contains(url.standardizedFileURL.path)
     }
     func stopAccessing(_ url: URL) { stopCount += 1 }
 }
@@ -213,5 +214,16 @@ func resourceAccessTests() {
         cdSourceLease?.close()
         assertTrue(manager.grants.contains { $0.id == cdGrant.id },
                    "The exact CD volume grant remains persistent after its lease closes")
+
+        let fallbackDirectory = URL(fileURLWithPath: "/tmp/MacAmp-Fallback-Music", isDirectory: true)
+        let fallbackFile = fallbackDirectory.appendingPathComponent("track.mp3")
+        _ = try! manager.remember(fallbackDirectory, kind: .directory, accessMode: .readOnly)
+        _ = try! manager.remember(fallbackFile, kind: .file, accessMode: .readOnly)
+        bookmarking.deniedPaths.insert(fallbackFile.standardizedFileURL.path)
+        let fallbackLease = try! manager.acquireReadAccess(for: fallbackFile)
+        assertEqual(fallbackLease?.url, fallbackDirectory.standardizedFileURL,
+                    "A failed exact-file bookmark falls back to a valid explicit parent-directory grant")
+        fallbackLease?.close()
+        assertTrue(fallbackLease != nil, "The broader valid scope remains active after the exact grant fails")
     }
 }
