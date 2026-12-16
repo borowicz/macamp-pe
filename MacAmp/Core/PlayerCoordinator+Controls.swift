@@ -237,22 +237,19 @@ extension PlayerCoordinator {
                 plView.needsDisplay = true
                 mainView.marquee.text = "Writing \(offset + 1)/\(tracks.count): \(item.displayName)"
                 var inputLease: ScopedAccessLease?
+                defer { inputLease?.close() }
                 do {
                     if item.url.isFileURL {
                         inputLease = try accessManager.acquireReadAccess(for: item.url)
                         if let inputLease {
                             guard Self.isWithinExplicitDirectoryGrant(item.url.withoutPlaybackRange,
                                                                        authorizedDirectories: [inputLease.url]) else {
-                                inputLease.close()
-                                self.mainView.marquee.showTemporaryMessage(
-                                    "Disk Writer: source escapes its granted folder.")
-                                continue
+                                throw ResourceAccessError.accessDenied(item.url.lastPathComponent)
                             }
                         } else if !FileManager.default.isReadableFile(atPath: item.url.path) {
                             throw ResourceAccessError.accessDenied(item.url.lastPathComponent)
                         }
                     }
-                    defer { inputLease?.close() }
                     _ = try await DiskWriter.write(item, to: outputLease.url, format: format)
                     written += 1
                 } catch is CancellationError {
