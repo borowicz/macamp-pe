@@ -322,7 +322,12 @@ extension PlayerCoordinator {
         // explicit parent grant only when a narrower bookmark can no longer start its scope.
         func acquireScope(for entry: TrackItem) {
             do {
-                guard let lease = try manager.acquireReadAccess(for: entry.url.withoutPlaybackRange) else { return }
+                let fileURL = entry.url.withoutPlaybackRange
+                guard let lease = try manager.acquireReadAccess(for: fileURL) else { return }
+                guard Self.isWithinExplicitDirectoryGrant(fileURL, authorizedDirectories: [lease.url]) else {
+                    lease.close()
+                    return
+                }
                 let key = lease.url.standardizedFileURL.path
                 if scopeLeases[key] == nil {
                     scopeLeases[key] = lease
@@ -563,7 +568,8 @@ extension PlayerCoordinator {
         // are untrusted references and are not passed to metadata readers or playback.
         let sheets = items.filter { $0.pathExtension.lowercased() == "cue" }
             .compactMap { cue -> (url: URL, content: String, entries: [TrackItem], references: Set<URL>)? in
-                guard let data = try? Data(contentsOf: cue) else { return nil }
+                guard isWithinExplicitDirectoryGrant(cue, authorizedDirectories: authorizedDirectories),
+                      let data = try? Data(contentsOf: cue) else { return nil }
                 let content = TextEncoding.decode(data)
                 let entries = CueSheet.parse(content: content, baseURL: folder).filter {
                     isWithinExplicitDirectoryGrant($0.url.withoutPlaybackRange,
@@ -574,10 +580,11 @@ extension PlayerCoordinator {
                 })
                 return (cue, content, entries, references)
             }
-        let covered = Set(sheets.flatMap(\.references))
+        let covered = Set(sheets.flatMap { $0.references })
         var entries: [TrackItem] = []
         for item in items where !Task.isCancelled {
-            // Do not follow a directory symlink or read a file symlink that resolves outside a selected root.
+            // Do not follow symlinks during recursive scans; a link can escape the chosen scope or loop to an ancestor.
+            if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
             guard isWithinExplicitDirectoryGrant(item, authorizedDirectories: authorizedDirectories) else { continue }
             if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 guard recursive else { continue }
