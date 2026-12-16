@@ -2,9 +2,10 @@ import Foundation
 
 public enum PlaylistIO {
     
-    /// Loads an M3U / PLS / XSPF playlist (local file or URL) and reads its tracks' tags.
+    /// Parses an M3U / PLS / XSPF / CUE playlist into entries without reading referenced local media.
+    /// Callers must acquire the appropriate ResourceAccessManager leases before resolving metadata.
     public static func loadPlaylist(from url: URL) async -> [TrackItem] {
-        await TrackItem.resolveAll(loadEntries(from: url))
+        await loadEntries(from: url, authorizedDirectories: [])
     }
     
     /// The playlist's entries as the file lists them, without reading the audio files.
