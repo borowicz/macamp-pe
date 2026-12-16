@@ -435,7 +435,9 @@ extension PlayerCoordinator {
         let authorizedDirectories = Array(scopeLeases.values.map(\.url))
         entries = await PlaylistIO.loadEntries(from: playlistURL, authorizedDirectories: authorizedDirectories)
         authorizedEntryIDs.removeAll()
-        entries.filter { $0.url.isFileURL }.forEach(acquireScope)
+        entries.filter {
+            $0.url.isFileURL && Self.isSupportedPlaylistEntry($0.url)
+        }.forEach(acquireScope)
 
         var authorizedEntries: [TrackItem] = []
         let unsupportedLocalCount = entries.filter {
@@ -623,7 +625,7 @@ extension PlayerCoordinator {
             } else if playlistExtensions.contains(ext) {
                 if authorizedDirectories == nil {
                     // Legacy unsandboxed scanner entry point retained for tests and internal callers.
-                    loose.append(contentsOf: await PlaylistIO.loadEntries(from: url))
+                    loose.append(contentsOf: await PlaylistIO.loadEntries(from: url, authorizedDirectories: nil))
                 }
                 // Production scans pass explicit roots; top-level playlists are handled by the
                 // grant-aware loader on the main actor, never by this detached scanner.

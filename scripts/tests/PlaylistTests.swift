@@ -701,7 +701,9 @@ func playlistTests() {
         let saved = try JSONDecoder().decode(TrackItem.self, from: JSONEncoder().encode(entries[1]))
         assertEqual(saved.url, entries[1].url, "The range survives the saved playlist")
 
-        let cueEntries = awaitValue { await PlaylistIO.loadPlaylist(from: cueURL) }
+        let cueEntries = awaitValue {
+            await PlaylistIO.loadEntries(from: cueURL, authorizedDirectories: [dir])
+        }
         let loaded = awaitValue { await TrackItem.resolveAll(cueEntries) }
         assertEqual(loaded.map(\.title), entries.map(\.title), "Loading the sheet keeps its titles (not the file's tags)")
         assertTrue(abs(loaded[2].duration - (4 - 3)) < 0.05, "Open-ended last track gets the rest of the file (\(loaded[2].duration))")

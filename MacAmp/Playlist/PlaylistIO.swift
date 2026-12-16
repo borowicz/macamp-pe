@@ -9,7 +9,7 @@ public enum PlaylistIO {
     }
     
     /// The playlist's entries as the file lists them, without reading the audio files.
-    public static func loadEntries(from url: URL, authorizedDirectories: [URL]? = nil) async -> [TrackItem] {
+    public static func loadEntries(from url: URL, authorizedDirectories: [URL]? = []) async -> [TrackItem] {
         let data: Data
         if url.isFileURL {
             guard let local = try? Data(contentsOf: url) else { return [] }
@@ -27,7 +27,7 @@ public enum PlaylistIO {
     
     /// Playlist entries with the titles / durations the file gives (no audio files read).
     static func parse(data: Data, ext: String, baseURL: URL,
-                       authorizedDirectories: [URL]? = nil) -> [TrackItem] {
+                       authorizedDirectories: [URL]? = []) -> [TrackItem] {
         let content = TextEncoding.decode(data)
         if ext == "cue" {
             return CueSheet.parse(content: content, baseURL: baseURL,
