@@ -198,6 +198,8 @@ func resourceAccessTests() {
         let mountedCD = sourceURL.appendingPathComponent("Mounted CD", isDirectory: true)
         assertTrue(try! manager.acquireReadAccess(toDirectory: mountedCD) == nil,
                    "A parent-folder grant does not authorize a mounted CD volume")
+        assertTrue(manager.grantID(authorizingReadAccessTo: mountedCD.appendingPathComponent(".TOC.plist")) != nil,
+                   "A broad parent grant is still detectable and must not trigger the unsandboxed fallback")
         assertTrue(try! manager.acquireReadAccess(toDirectory: exactFileURL) == nil,
                    "A file grant cannot authorize a directory volume")
         assertTrue(try! manager.acquireReadAccess(toDirectory: outputDirectory) == nil,

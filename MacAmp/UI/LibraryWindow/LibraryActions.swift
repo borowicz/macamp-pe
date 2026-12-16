@@ -161,7 +161,9 @@ enum LibraryActions {
     /// Acquires only the exact CD-volume grant. Unsandboxed builds retain their normal filesystem flow.
     private static func acquireCDSourceReadLease(for volume: URL, using manager: ResourceAccessManager) throws -> ScopedAccessLease? {
         if let lease = try manager.acquireReadAccess(toDirectory: volume) { return lease }
-        guard AudioCD.isReadableWithoutSecurityScope(volume: volume) else {
+        let toc = volume.appendingPathComponent(".TOC.plist")
+        guard manager.grantID(authorizingReadAccessTo: toc) == nil,
+              AudioCD.isReadableWithoutSecurityScope(volume: volume) else {
             throw ResourceAccessError.accessDenied(volume.lastPathComponent)
         }
         return nil

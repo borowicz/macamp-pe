@@ -407,6 +407,13 @@ struct CDPage: View {
                 await loadDisc(at: lease.url, holding: lease)
                 return
             }
+            // A parent-directory or file-only grant is not the exact mounted-volume authorization
+            // required for inspecting a CD. Do not let an unrelated active scope fall through.
+            if manager.grantID(authorizingReadAccessTo: disc.appendingPathComponent(".TOC.plist")) != nil {
+                accessRequired = true
+                status = "Select this mounted CD volume to grant read access"
+                return
+            }
         } catch {
             accessRequired = true
             status = "CD access unavailable — restore access"
