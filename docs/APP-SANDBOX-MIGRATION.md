@@ -188,7 +188,8 @@ Implemented so far:
 Still outstanding before Stage 2 can be considered complete:
 
 - M3U/PLS/CUE references remain untrusted playlist data. Selecting a playlist grants access to the playlist file only; referenced local tracks are **not** automatically granted. The user must separately select the track or its containing folder.
-- Disk Writer, tag editing, export destinations and other write operations are not yet integrated with explicit `readWrite` grants.
+- Disk Writer and CD Ripping output folders now persist explicit directory `readWrite` grant IDs. Their write operations acquire a destination lease; Disk Writer also acquires a source read lease per track. CD Ripping holds its destination lease through audio encoding, tag writing, library ingestion and M3U/PLS generation.
+- Tag editing of existing library files, generic export destinations and other write paths outside Disk Writer/CD Ripping are not yet integrated with explicit `readWrite` grants.
 - The legacy path-only Media Library folders have a repair state but do not yet have a complete reauthorization UI.
 
 The production app remains unsandboxed throughout Stage 2. Do not enable production entitlements until all file consumers and write paths have been migrated and macOS regression tests pass.
@@ -266,4 +267,5 @@ Enable App Sandbox in Release only after all prior exit criteria pass. Verify cl
 - 15 Dec 2026: kept file URLs and temporary scopes through open-panel, Finder / Open With / Services and playlist drag-and-drop flows. Explicitly selected files/folders now create persistent read-only grants; playback acquires the exact file or nearest parent-directory grant and retains the lease until track replacement or stop.
 - 15 Dec 2026: preserved legacy path-only library rows as unauthorized repair candidates. Playlist references and write operations remain intentionally ungranted until separately authorized; no read-only grant is silently upgraded to read/write.
 - 15 Dec 2026: added an optional `grantID` to saved Bookmarks with backward-compatible decoding. Adding a local bookmark links it to the most specific existing grant; Preferences ▸ Bookmarks exposes `Restore Access`, which verifies that grant or opens a file picker to create a replacement read-only grant. Opening old/revoked bookmarks never grants access from their stored path alone.
+- 16 Dec 2026: added persisted `readWrite` directory grants for Disk Writer and CD Ripping output folders. Their preferences pickers now create app-scoped bookmarks only while the user-selected panel scope is active. Each export/rip validates the stored grant ID, directory kind, access mode and destination containment, then holds the output lease for the full operation. Disk Writer also scopes each source track read while encoding.
 - Validation limitation: this execution environment is Linux and has no Xcode, AppKit or macOS sandbox runtime. The test cases were added/updated but **not run**; Xcode build, signing and runtime observations remain pending on macOS. The production app remains unsandboxed.

@@ -158,5 +158,41 @@ func resourceAccessTests() {
         exactFileLease?.close()
         assertEqual(bookmarking.startCount, 6, "Exact file grant starts once")
         assertEqual(bookmarking.stopCount, 6, "Exact file grant releases once")
+
+        do {
+            _ = try manager.acquireWriteAccess(to: nestedTrackURL, grantID: readOnly.id)
+            assertTrue(false, "A read-only directory grant cannot authorize a write")
+        } catch ResourceAccessError.writeAccessRequired {
+            assertTrue(true, "Read-only grants are rejected for output")
+        } catch {
+            assertTrue(false, "Unexpected error: \(error)")
+        }
+        do {
+            _ = try manager.acquireWriteAccess(to: nestedTrackURL, grantID: readWrite.id)
+            assertTrue(false, "A readWrite file grant cannot authorize a directory destination")
+        } catch ResourceAccessError.writeAccessRequired {
+            assertTrue(true, "File grants are rejected as output directories")
+        } catch {
+            assertTrue(false, "Unexpected error: \(error)")
+        }
+
+        let outputDirectory = URL(fileURLWithPath: "/tmp/MacAmp-Test-Output-Directory", isDirectory: true)
+        let outputGrant = try! manager.remember(outputDirectory, kind: .directory, accessMode: .readWrite)
+        let outputDestination = outputDirectory.appendingPathComponent("Artist/Album/Track.flac")
+        let outputLease = try! manager.acquireWriteAccess(to: outputDestination, grantID: outputGrant.id)
+        assertEqual(outputLease.accessMode, .readWrite, "Output lease keeps explicit readWrite mode")
+        assertEqual(outputLease.url, outputDirectory.standardizedFileURL, "Output lease is scoped to the granted directory")
+        outputLease.close()
+        assertEqual(bookmarking.startCount, 7, "Write grant scope starts once")
+        assertEqual(bookmarking.stopCount, 7, "Write grant scope is balanced")
+
+        do {
+            _ = try manager.acquireWriteAccess(to: URL(fileURLWithPath: "/tmp/Outside/track.flac"), grantID: outputGrant.id)
+            assertTrue(false, "A write grant cannot authorize an outside path")
+        } catch ResourceAccessError.writeAccessRequired {
+            assertTrue(true, "Output destinations must stay inside the selected folder")
+        } catch {
+            assertTrue(false, "Unexpected error: \(error)")
+        }
     }
 }
