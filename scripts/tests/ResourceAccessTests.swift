@@ -143,6 +143,9 @@ func resourceAccessTests() {
         bookmarking.canStartAccessing = true
         let panelLease = try! manager.adoptOpenPanelURL(sourceURL)
         assertEqual(bookmarking.startCount, 5, "Panel scope is not started twice")
+        let panelWriteLease = try! manager.adoptOpenPanelURL(outputDirectory, accessMode: .readWrite)
+        assertEqual(panelWriteLease.accessMode, .readWrite, "Save-panel scopes can carry one-shot readWrite access")
+        panelWriteLease.close()
         panelLease.close()
         panelLease.close()
         assertEqual(bookmarking.stopCount, 5, "Panel scope is stopped once")
@@ -246,7 +249,7 @@ func resourceAccessTests() {
         } catch ResourceAccessError.accessDenied(_) {
             assertTrue(true, "File write leases require a regular file")
         } catch {
-            assertTrue(false, "Unexpected error: \\(error)")
+            assertTrue(false, "Unexpected error: \(error)")
         }
         let readOnlyFile = try! manager.remember(targetFile, kind: .file, accessMode: .readOnly)
         let readOnlyFileLease = try! manager.acquire(readOnlyFile.id)
@@ -256,6 +259,7 @@ func resourceAccessTests() {
         assertTrue(try! manager.acquireWriteAccess(toFile: targetFile) == nil,
                    "A read-only exact file grant cannot authorize tag writing")
         let writeFile = try! manager.remember(targetFile, kind: .file, accessMode: .readWrite)
+        assertEqual(writeFile.accessMode, .readWrite, "An explicit write grant is stored with readWrite mode")
         let exactFileWriteLease = try! manager.acquireWriteAccess(toFile: targetFile)
         assertEqual(exactFileWriteLease?.url, targetFile.standardizedFileURL,
                     "An exact readWrite file grant authorizes metadata writing")
