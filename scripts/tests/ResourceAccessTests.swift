@@ -226,8 +226,8 @@ func resourceAccessTests() {
         fallbackLease?.close()
         assertTrue(fallbackLease != nil, "The broader valid scope remains active after the exact grant fails")
 
-        let writeRoot = FileManager.default.temporaryDirectory.appendingPathComponent("MacAmp-Tag-Write-\\(UUID().uuidString)", isDirectory: true)
-        let outsideRoot = FileManager.default.temporaryDirectory.appendingPathComponent("MacAmp-Tag-Outside-\\(UUID().uuidString)", isDirectory: true)
+        let writeRoot = FileManager.default.temporaryDirectory.appendingPathComponent("MacAmp-Tag-Write-\(UUID().uuidString)", isDirectory: true)
+        let outsideRoot = FileManager.default.temporaryDirectory.appendingPathComponent("MacAmp-Tag-Outside-\(UUID().uuidString)", isDirectory: true)
         defer {
             try? FileManager.default.removeItem(at: writeRoot)
             try? FileManager.default.removeItem(at: outsideRoot)
@@ -245,7 +245,13 @@ func resourceAccessTests() {
         let exactFileWriteLease = try! manager.acquireWriteAccess(toFile: targetFile)
         assertEqual(exactFileWriteLease?.url, targetFile.standardizedFileURL,
                     "An exact readWrite file grant authorizes metadata writing")
+        assertTrue(exactFileWriteLease?.authorizesWrite(to: targetFile) == true,
+                   "An active exact-file write lease validates its own target")
+        assertTrue(exactFileWriteLease?.authorizesWrite(to: outsideRoot.appendingPathComponent("no.mp3")) == false,
+                   "An exact-file write lease does not authorize another path")
         exactFileWriteLease?.close()
+        assertTrue(exactFileWriteLease?.authorizesWrite(to: targetFile) == false,
+                   "A closed write lease no longer authorizes writes")
         assertEqual(readOnlyFile.accessMode, .readOnly, "Creating a write grant never changes the existing read-only grant")
 
         let outsideFile = outsideRoot.appendingPathComponent("outside.mp3")
@@ -263,13 +269,17 @@ func resourceAccessTests() {
         } catch ResourceAccessError.writeAccessRequired(_) {
             assertTrue(true, "Resolved write targets must remain inside the granted directory")
         } catch {
-            assertTrue(false, "Unexpected error: \\(error)")
+            assertTrue(false, "Unexpected error: \(error)")
         }
         let parentOnlyFile = albumFolder.appendingPathComponent("parent-only.mp3")
         FileManager.default.createFile(atPath: parentOnlyFile.path, contents: Data([7]))
         let parentOnlyLease = try! manager.acquireWriteAccess(toFile: parentOnlyFile)
         assertEqual(parentOnlyLease?.url, writeRoot.standardizedFileURL,
                     "A readWrite parent directory grant authorizes a nested file")
+        assertTrue(parentOnlyLease?.authorizesWrite(to: parentOnlyFile) == true,
+                   "A directory write lease validates a nested file target")
+        assertTrue(parentOnlyLease?.authorizesWrite(to: outsideFile) == false,
+                   "A directory write lease rejects paths outside its scope")
         parentOnlyLease?.close()
     }
 }

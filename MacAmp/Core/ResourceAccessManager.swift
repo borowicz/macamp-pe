@@ -109,6 +109,25 @@ public final class ScopedAccessLease {
         if shouldStop { stopAccessing(url) }
     }
 
+    /// True only when this active readWrite scope covers the target after resolving symlinks.
+    /// A file scope authorizes that exact file; a directory scope authorizes descendants.
+    public func authorizesWrite(to target: URL) -> Bool {
+        guard target.isFileURL, accessMode == .readWrite else { return false }
+        lock.lock()
+        let active = !isClosed
+        lock.unlock()
+        guard active else { return false }
+
+        let targetPath = target.standardizedFileURL.resolvingSymlinksInPath().path
+        let rootPath = url.standardizedFileURL.resolvingSymlinksInPath().path
+        var isDirectory = ObjCBool(false)
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+            return targetPath == rootPath || targetPath.hasPrefix(prefix)
+        }
+        return targetPath == rootPath
+    }
+
     deinit { close() }
 }
 
