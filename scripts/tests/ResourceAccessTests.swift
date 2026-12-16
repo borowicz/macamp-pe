@@ -145,7 +145,6 @@ func resourceAccessTests() {
         assertEqual(bookmarking.startCount, 5, "Panel scope is not started twice")
         let panelWriteLease = try! manager.adoptOpenPanelURL(outputDirectory, accessMode: .readWrite)
         assertEqual(panelWriteLease.accessMode, .readWrite, "Save-panel scopes can carry one-shot readWrite access")
-        panelWriteLease.close()
         panelLease.close()
         panelLease.close()
         assertEqual(bookmarking.stopCount, 5, "Panel scope is stopped once")
@@ -299,5 +298,6 @@ func resourceAccessTests() {
         assertTrue(parentOnlyLease?.authorizesWrite(to: outsideFile) == false,
                    "A directory write lease rejects paths outside its scope")
         parentOnlyLease?.close()
+        panelWriteLease.close()
     }
 }

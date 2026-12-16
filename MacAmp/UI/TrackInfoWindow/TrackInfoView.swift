@@ -144,7 +144,11 @@ public class TrackInfoViewModel: ObservableObject {
             let manager = try PlayerCoordinator.shared.resourceAccessManager()
             let lease = try manager.adoptOpenPanelURL(fileURL)
             defer { lease.close() }
-            _ = readArtwork(from: fileURL)
+            guard readArtwork(from: fileURL) else {
+                statusMessage = "Unsupported or unreadable artwork file."
+                isErrorMessage = true
+                return
+            }
         } catch {
             statusMessage = "Couldn't access artwork: \(error.localizedDescription)"
             isErrorMessage = true
@@ -158,12 +162,21 @@ public class TrackInfoViewModel: ObservableObject {
             let manager = try PlayerCoordinator.shared.resourceAccessManager()
             let lease: ScopedAccessLease
             if let saved = try manager.acquireReadAccess(for: fileURL) {
+                guard PlayerCoordinator.isWithinExplicitDirectoryGrant(fileURL,
+                                                                          authorizedDirectories: [saved.url]) else {
+                    saved.close()
+                    throw ResourceAccessError.accessDenied(fileURL.lastPathComponent)
+                }
                 lease = saved
             } else {
                 lease = try manager.adoptExternalURL(fileURL)
             }
             defer { lease.close() }
-            _ = readArtwork(from: fileURL)
+            guard readArtwork(from: fileURL) else {
+                statusMessage = "Unsupported or unreadable artwork file."
+                isErrorMessage = true
+                return
+            }
         } catch {
             statusMessage = "Couldn't access artwork: \(error.localizedDescription)"
             isErrorMessage = true
