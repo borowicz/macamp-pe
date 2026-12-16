@@ -104,16 +104,24 @@ public enum CueSheet {
     /// When roots are supplied, existence checks are restricted to those explicitly authorized scopes.
     static func locate(_ name: String, baseURL: URL, authorizedDirectories: [URL]? = nil) -> URL {
         let url = PlaylistIO.resolveEntry(name, baseURL: baseURL)
+        let mayProbeOriginal: Bool
         if let authorizedDirectories {
-            guard !authorizedDirectories.isEmpty,
-                  isInsideAuthorizedRoot(url, roots: authorizedDirectories) else { return url }
+            mayProbeOriginal = !authorizedDirectories.isEmpty
+                && isInsideAuthorizedRoot(url, roots: authorizedDirectories)
+        } else {
+            mayProbeOriginal = true
         }
-        guard !FileManager.default.fileExists(atPath: url.path) else { return url }
+        if mayProbeOriginal, FileManager.default.fileExists(atPath: url.path) { return url }
+
+        // Even when the declared extension points outside a selected file grant, a converted sibling
+        // may be used only when that sibling itself is inside an explicitly authorized root.
         let stem = url.deletingPathExtension()
         for ext in AppConstants.Audio.supportedExtensions.sorted() {
             let candidate = stem.appendingPathExtension(ext)
             if let authorizedDirectories,
-               !isInsideAuthorizedRoot(candidate, roots: authorizedDirectories) { continue }
+               (authorizedDirectories.isEmpty || !isInsideAuthorizedRoot(candidate, roots: authorizedDirectories)) {
+                continue
+            }
             if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         }
         return url

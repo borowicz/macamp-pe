@@ -390,7 +390,17 @@ extension PlayerCoordinator {
                 let prefix = selectedPath.hasSuffix("/") ? selectedPath : selectedPath + "/"
                 return targetPath == selectedPath || targetPath.hasPrefix(prefix)
             }
-            return targetPath == selectedPath
+            if targetPath == selectedPath { return true }
+
+            // CUE may name the original rip extension while the user selects its converted sibling
+            // (e.g. album.flac in the sheet, album.wav on disk). Treat the matching audio file as
+            // an explicit choice, but never expand this to the containing directory.
+            let selectedExtension = selectedURL.pathExtension.lowercased()
+            let targetExtension = targetURL.pathExtension.lowercased()
+            guard AppConstants.Audio.supportedExtensions.contains(selectedExtension),
+                  AppConstants.Audio.supportedExtensions.contains(targetExtension) else { return false }
+            return selectedURL.deletingPathExtension().standardizedFileURL.resolvingSymlinksInPath().path
+                == targetURL.deletingPathExtension().standardizedFileURL.resolvingSymlinksInPath().path
         }
 
         let needingSelection = localEntries.filter { !authorizedEntryIDs.contains($0.id) }
@@ -423,7 +433,7 @@ extension PlayerCoordinator {
 
         // CUE may name a missing extension (for example .flac when the user has a .wav rip).
         // Re-resolve such alternatives only inside scopes that have already been granted.
-        let authorizedDirectories = Array(scopeLeases.values.map(\\.url))
+        let authorizedDirectories = Array(scopeLeases.values.map(\.url))
         entries = await PlaylistIO.loadEntries(from: sourceLease.url, authorizedDirectories: authorizedDirectories)
         authorizedEntryIDs.removeAll()
         entries.filter { $0.url.isFileURL }.forEach(acquireScope)

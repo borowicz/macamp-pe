@@ -424,6 +424,9 @@ func playlistTests() {
         assertEqual(PlaylistIO.resolveEntry("http://radio.example.com/stream", baseURL: base).absoluteString, "http://radio.example.com/stream", "Stream URLs stay URLs")
         let home = PlaylistIO.resolveEntry("~/Music/x.mp3", baseURL: base)
         assertTrue(home.path.hasSuffix("/Music/x.mp3") && !home.path.contains("~"), "~ expands to the home folder (\(home.path))")
+        let encodedMissing = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base)
+        assertEqual(encodedMissing.lastPathComponent, "not-created yet.mp3",
+                    "Percent-encoded playlist paths decode without probing the referenced file")
 
         // Saving with relative paths: files under the playlist's folder relative, others absolute; round-trips
         let saveTracks = [song, near, far].map { TrackItem(url: $0, title: $0.lastPathComponent) } + [TrackItem(url: URL(string: "http://radio.example.com/stream")!, title: "r")]
@@ -631,6 +634,13 @@ func playlistTests() {
         assertEqual(entries.map(\.title), ["Группа крови", "Закрой за мной дверь", "Последний герой"], "Track titles")
         assertEqual(entries.map(\.artist), ["Кино", "Виктор Цой", "Кино"], "Track performer, else the album performer")
         assertEqual(entries[0].url.withoutPlaybackRange.standardizedFileURL, album.standardizedFileURL, "FILE .flac found as the .wav next to the sheet")
+        assertEqual(CueSheet.locate("album.flac", baseURL: dir, authorizedDirectories: [dir]).standardizedFileURL,
+                    album.standardizedFileURL,
+                    "An alternate extension is resolved only inside the selected directory")
+        assertEqual(CueSheet.locate("album.flac", baseURL: dir,
+                                    authorizedDirectories: [URL(fileURLWithPath: "/tmp/other-scope", isDirectory: true)]).standardizedFileURL,
+                    dir.appendingPathComponent("album.flac").standardizedFileURL,
+                    "An alternate extension outside authorized roots is not probed or selected")
         assertTrue(abs((entries[1].url.playbackRange?.start ?? 0) - (1 + 37.0 / 75)) < 0.001, "Starts at INDEX 01 (mm:ss:ff, 75 frames/s)")
         assertTrue(abs(entries[0].duration - (1 + 37.0 / 75)) < 0.001, "Ends where the next track's INDEX 01 starts (pregap stays with the previous track)")
         assertTrue(entries[2].url.playbackRange?.end == nil, "Last track runs to the end of the file")
