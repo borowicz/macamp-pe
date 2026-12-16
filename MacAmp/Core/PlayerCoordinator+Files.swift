@@ -109,15 +109,55 @@ extension PlayerCoordinator {
     /// the first dropped track starts.
     public func handleDroppedFiles(_ paths: [String], recursive: Bool = true) {
         Task { @MainActor in
-            var first = true
-            await collectTracks(fromPaths: paths, recursive: recursive) { batch in
-                let wasStopped = (audioEngine.status == .stopped)
-                playlist.add(tracks: batch)
-                plView.needsDisplay = true
-                if first && wasStopped {
-                    loadAndPlay(track: batch[0])
+            do {
+                let manager = try resourceAccessManager()
+                var leases: [String: ScopedAccessLease] = [:]
+                var authorizedURLs: [URL] = []
+                var deniedCount = 0
+
+                for path in paths {
+                    let url = URL(fileURLWithPath: path).standardizedFileURL
+                    do {
+                        guard let lease = try manager.acquireReadAccess(for: url),
+                              Self.isWithinExplicitDirectoryGrant(url, authorizedDirectories: [lease.url]) else {
+                            deniedCount += 1
+                            continue
+                        }
+                        let key = lease.url.standardizedFileURL.path
+                        if leases[key] == nil {
+                            leases[key] = lease
+                        } else {
+                            lease.close()
+                        }
+                        authorizedURLs.append(url)
+                    } catch {
+                        deniedCount += 1
+                    }
                 }
-                first = false
+                defer { leases.values.forEach { $0.close() } }
+
+                if deniedCount > 0 {
+                    mainView?.marquee.showTemporaryMessage(
+                        "Dropped path(s) without saved access were skipped. Use Open File or Open Directory to grant access.",
+                        duration: AppConstants.Marquee.noticeDuration)
+                }
+                guard !authorizedURLs.isEmpty else { return }
+
+                var first = true
+                await collectTracks(fromURLs: authorizedURLs, recursive: recursive) { batch in
+                    guard !batch.isEmpty else { return }
+                    let wasStopped = (audioEngine.status == .stopped)
+                    playlist.add(tracks: batch)
+                    plView.needsDisplay = true
+                    if first && wasStopped {
+                        loadAndPlay(track: batch[0])
+                    }
+                    first = false
+                }
+            } catch {
+                mainView?.marquee.showTemporaryMessage(
+                    "Couldn't access dropped paths: \(error.localizedDescription)",
+                    duration: AppConstants.Marquee.noticeDuration)
             }
         }
     }
@@ -307,10 +347,9 @@ extension PlayerCoordinator {
     /// through a file or directory selection. Playlist paths by themselves never create resource grants.
     func loadAuthorizedPlaylistTracks(from playlistURL: URL, using manager: ResourceAccessManager) async throws
         -> (tracks: [TrackItem], skippedLocalCount: Int) {
-        guard let sourceGrantID = manager.grantID(authorizingReadAccessTo: playlistURL) else {
+        guard let sourceLease = try manager.acquireReadAccess(for: playlistURL) else {
             throw ResourceAccessError.accessDenied(playlistURL.lastPathComponent)
         }
-        let sourceLease = try manager.acquire(sourceGrantID)
         defer { sourceLease.close() }
 
         var entries = await PlaylistIO.loadEntries(from: sourceLease.url, authorizedDirectories: [])
