@@ -351,6 +351,9 @@ extension PlayerCoordinator {
             throw ResourceAccessError.accessDenied(playlistURL.lastPathComponent)
         }
         defer { sourceLease.close() }
+        guard Self.isWithinExplicitDirectoryGrant(playlistURL, authorizedDirectories: [sourceLease.url]) else {
+            throw ResourceAccessError.accessDenied(playlistURL.lastPathComponent)
+        }
 
         // The lease URL is the granted root (often a parent directory), not necessarily the playlist file.
         var entries = await PlaylistIO.loadEntries(from: playlistURL, authorizedDirectories: [])
@@ -397,23 +400,27 @@ extension PlayerCoordinator {
                                                                   targetURL: $0.url.withoutPlaybackRange)
                     }
                 }
-                var panelLeases: [ScopedAccessLease] = []
-                defer { panelLeases.forEach { $0.close() } }
                 for selected in relevantSelections {
-                    let lease = try manager.adoptOpenPanelURL(selected)
-                    panelLeases.append(lease)
-                    var isDirectory = ObjCBool(false)
-                    guard FileManager.default.fileExists(atPath: selected.path, isDirectory: &isDirectory) else { continue }
-                    let grant = try manager.remember(selected, kind: isDirectory.boolValue ? .directory : .file,
-                                                      accessMode: .readOnly)
-                    // Keep the newly authorized root alive while CUE entries are re-resolved and
-                    // metadata is read. This also covers a selected .wav matching a .flac FILE line.
-                    let selectedLease = try manager.acquire(grant.id)
-                    let selectedKey = selectedLease.url.standardizedFileURL.path
-                    if scopeLeases[selectedKey] == nil {
-                        scopeLeases[selectedKey] = selectedLease
-                    } else {
+                    let selectedLease = try manager.adoptOpenPanelURL(selected)
+                    do {
+                        var isDirectory = ObjCBool(false)
+                        guard FileManager.default.fileExists(atPath: selected.path, isDirectory: &isDirectory) else {
+                            selectedLease.close()
+                            continue
+                        }
+                        _ = try manager.remember(selected, kind: isDirectory.boolValue ? .directory : .file,
+                                                 accessMode: .readOnly)
+                        // Retain the NSOpenPanel-provided scope through CUE re-resolution and metadata
+                        // reads; the persistent bookmark will be used on later launches.
+                        let selectedKey = selectedLease.url.standardizedFileURL.path
+                        if scopeLeases[selectedKey] == nil {
+                            scopeLeases[selectedKey] = selectedLease
+                        } else {
+                            selectedLease.close()
+                        }
+                    } catch {
                         selectedLease.close()
+                        throw error
                     }
                 }
             }
