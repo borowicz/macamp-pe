@@ -177,6 +177,9 @@ Fake tests cover JSON compatibility, file permissions, modes, exact grant identi
 Implemented so far:
 
 - SQLite schema v2 adds nullable `library_folders.grant_id`. Existing path-only rows are preserved but do not become authorized; they are exposed through `foldersRequiringAccess` for explicit repair.
+- SQLite schema upgrades run transactionally and require a successful private pre-migration backup. If backup creation or migration fails, the previous schema remains in place and the database opens read-only; v1 folder rows remain readable without synthesizing grant IDs. Preferences shows the read-only storage warning.
+- If `resource-grants.json` is corrupt, its original bytes are copied to a uniquely named private quarantine backup before the active store is reset to an empty grant list. Recovery never reconstructs grants from stored paths.
+- The legacy `library.json` import remains one-time and non-destructive: the source file is preserved for downgrade.
 - Media Library add, rescan and compact operations acquire bookmark-backed directory scopes. Compaction checks only files under folders for which access was successfully acquired.
 - `NSOpenPanel`, Finder / Open With / Services and playlist drag-and-drop retain native file URLs and their temporary scopes through import.
 - Explicitly selected local files and folders are persisted as read-only grants. Playback resolves the exact file grant or the nearest parent-directory grant and retains its lease across the active track.
@@ -199,7 +202,7 @@ The following Stage 2 integrations are now implemented:
 Still outstanding before Stage 2 can be considered complete:
 
 - In-place metadata writing remains implemented for MP3 ID3 tags only; non-MP3 Tag Editor writes remain unsupported by `AudioMetadataService`.
-- Complete migration/import and rollback handling for all existing file consumers and any additional user-selected write destinations must still be audited.
+- The production sandbox transition still needs the one-time move of session, playlist, library and user assets into container-owned storage, plus an end-to-end user-visible restore/rollback procedure. Keep the production app unsandboxed until upgrade, downgrade and denied/revoked-access scenarios are verified on macOS.
 
 The production app remains unsandboxed throughout Stage 2. Do not enable production entitlements until all file consumers and write paths have been migrated and macOS regression tests pass.
 
@@ -283,4 +286,6 @@ Enable App Sandbox in Release only after all prior exit criteria pass. Verify cl
 - 16 Dec 2026: added Preferences ▸ Library ▸ General ▸ Library folder access repair for legacy path-only and unavailable folders. Restore Access requires selection of the same original directory, stores a persistent read-only grant and rescans without remapping existing library paths. Media Library enumeration now indexes only regular supported media files and skips symlinked roots, directories and files.
 - 16 Dec 2026: added file-level `readWrite` leases for MP3 Tag Editor. The writer API now requires an active lease that validates the resolved file target; selecting a file or its parent folder creates an explicit persistent write grant without upgrading existing read-only grants. Track Info reads and post-save metadata refreshes hold read leases.
 - 16 Dec 2026: Save Playlist and Export Artwork now hold `NSSavePanel` readWrite scopes for their one-shot writes. The HTML playlist remains in the app-owned temporary directory.
+- 16 Dec 2026: made SQLite schema backup a hard precondition for migration. Failed backup or SQL upgrade leaves the previous schema read-only; v1 folder rows remain readable without grant IDs and Preferences surfaces the warning. WAL checkpoint status is checked before copying, and staged backups preserve the previous backup until replacement succeeds.
+- 16 Dec 2026: corrupt `resource-grants.json` is quarantined byte-for-byte before the active store is reset empty. A corrupt store can no longer prevent ResourceAccessManager initialization when its backup and reset succeed; no access is recreated from paths.
 - Validation limitation: this execution environment is Linux and has no Xcode, AppKit or macOS sandbox runtime. The test cases were added/updated but **not run**; Xcode build, signing and runtime observations remain pending on macOS. The production app remains unsandboxed.

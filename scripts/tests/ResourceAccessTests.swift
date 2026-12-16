@@ -71,13 +71,13 @@ func resourceAccessTests() {
             .appendingPathComponent("MacAmp-Corrupt-ResourceGrants-\\(UUID().uuidString).json")
         let corruptData = Data("{not valid resource grant JSON".utf8)
         try! corruptData.write(to: corruptURL)
+        let corruptStore = JSONResourceGrantStore(fileURL: corruptURL)
         defer {
             try? FileManager.default.removeItem(at: corruptURL)
-            if let backup = JSONResourceGrantStore(fileURL: corruptURL).recoveryBackupURL {
+            if let backup = corruptStore.recoveryBackupURL {
                 try? FileManager.default.removeItem(at: backup)
             }
         }
-        let corruptStore = JSONResourceGrantStore(fileURL: corruptURL)
         assertTrue((try? corruptStore.load())?.isEmpty == true,
                    "Corrupt grants are recovered as an empty unauthorized store")
         assertTrue(corruptStore.recoveryBackupURL.map { FileManager.default.fileExists(atPath: $0.path) } == true,

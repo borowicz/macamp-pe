@@ -196,7 +196,9 @@ public final class LibraryDatabase: @unchecked Sendable {
     @discardableResult
     private func backupBeforeMigration(version: Int32) -> Bool {
         // Flush WAL before copying so the backup is self-contained.
-        guard exec("PRAGMA wal_checkpoint(TRUNCATE);") else { return false }
+        guard sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil) == SQLITE_OK else {
+            return false
+        }
         let fm = FileManager.default
         let dir = url.deletingLastPathComponent()
         let backup = url.deletingPathExtension().appendingPathExtension("sqlite.v\(version).bak")
