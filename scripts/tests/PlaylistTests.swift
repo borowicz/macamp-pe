@@ -619,6 +619,18 @@ func playlistTests() {
                    "A sibling with a shared path prefix is not inside the selected folder")
         assertTrue(PlayerCoordinator.isWithinExplicitDirectoryGrant(sibling, authorizedDirectories: []),
                    "Legacy unsandboxed scanner callers keep their existing behavior")
+        let symlinkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-symlink-scope-test", isDirectory: true)
+        let outsideRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-symlink-outside-test", isDirectory: true)
+        try? FileManager.default.removeItem(at: symlinkRoot)
+        try? FileManager.default.removeItem(at: outsideRoot)
+        try! FileManager.default.createDirectory(at: symlinkRoot, withIntermediateDirectories: true)
+        try! FileManager.default.createDirectory(at: outsideRoot, withIntermediateDirectories: true)
+        let outsideFile = outsideRoot.appendingPathComponent("secret.mp3")
+        FileManager.default.createFile(atPath: outsideFile.path, contents: Data())
+        let escapedLink = symlinkRoot.appendingPathComponent("linked.mp3")
+        try! FileManager.default.createSymbolicLink(at: escapedLink, withDestinationURL: outsideFile)
+        assertTrue(!PlayerCoordinator.isWithinExplicitDirectoryGrant(escapedLink, authorizedDirectories: [symlinkRoot]),
+                   "A symbolic link inside a selected folder cannot escape to an outside media file")
         let musicRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-playlist-selection-test", isDirectory: true)
         try? FileManager.default.removeItem(at: musicRoot)
         try! FileManager.default.createDirectory(at: musicRoot, withIntermediateDirectories: true)

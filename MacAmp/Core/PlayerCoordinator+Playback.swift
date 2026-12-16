@@ -51,11 +51,18 @@ extension PlayerCoordinator {
     private func acquirePlaybackGrant(for url: URL) throws -> ScopedAccessLease? {
         guard url.isFileURL else { return nil }
         let lease = try resourceAccessManager().acquireReadAccess(for: url)
+        if let lease {
+            guard Self.isWithinExplicitDirectoryGrant(url.withoutPlaybackRange, authorizedDirectories: [lease.url]) else {
+                lease.close()
+                throw ResourceAccessError.accessDenied(url.lastPathComponent)
+            }
+            return lease
+        }
         // Keep unsandboxed/container-owned files working, but do not silently bypass a revoked grant.
-        if lease == nil && !FileManager.default.isReadableFile(atPath: url.path) {
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
             throw ResourceAccessError.accessDenied(url.lastPathComponent)
         }
-        return lease
+        return nil
     }
 
     public func loadAndPlay(track: TrackItem) {

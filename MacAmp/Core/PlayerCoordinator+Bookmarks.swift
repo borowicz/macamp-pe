@@ -66,6 +66,10 @@ extension PlayerCoordinator {
         if let grantID = manager.grantID(authorizingReadAccessTo: bookmark.url) {
             do {
                 let lease = try manager.acquire(grantID)
+                guard Self.isWithinExplicitDirectoryGrant(bookmark.url, authorizedDirectories: [lease.url]) else {
+                    lease.close()
+                    throw ResourceAccessError.accessDenied(bookmark.url.lastPathComponent)
+                }
                 if bookmark.grantID != grantID {
                     var updated = bookmark
                     updated.grantID = grantID
@@ -101,6 +105,10 @@ extension PlayerCoordinator {
 
         let grant = try manager.remember(selectedURL, kind: .file, accessMode: .readOnly)
         let lease = try manager.acquire(grant.id)
+        guard Self.isWithinExplicitDirectoryGrant(selectedURL, authorizedDirectories: [lease.url]) else {
+            lease.close()
+            throw ResourceAccessError.accessDenied(selectedURL.lastPathComponent)
+        }
         var updated = bookmark
         updated.url = selectedURL
         updated.grantID = grant.id

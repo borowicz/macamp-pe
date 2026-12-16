@@ -240,7 +240,15 @@ extension PlayerCoordinator {
                 do {
                     if item.url.isFileURL {
                         inputLease = try accessManager.acquireReadAccess(for: item.url)
-                        if inputLease == nil && !FileManager.default.isReadableFile(atPath: item.url.path) {
+                        if let inputLease {
+                            guard Self.isWithinExplicitDirectoryGrant(item.url.withoutPlaybackRange,
+                                                                       authorizedDirectories: [inputLease.url]) else {
+                                inputLease.close()
+                                self.mainView.marquee.showTemporaryMessage(
+                                    "Disk Writer: source escapes its granted folder.")
+                                continue
+                            }
+                        } else if !FileManager.default.isReadableFile(atPath: item.url.path) {
                             throw ResourceAccessError.accessDenied(item.url.lastPathComponent)
                         }
                     }
