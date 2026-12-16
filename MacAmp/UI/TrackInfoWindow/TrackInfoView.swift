@@ -82,8 +82,12 @@ public class TrackInfoViewModel: ObservableObject {
     /// the target file or one of its containing folders; no readOnly grant is silently upgraded.
     @MainActor
     private func acquireTagWriteLease(for targetURL: URL, using manager: ResourceAccessManager) throws -> ScopedAccessLease? {
-        if let existing = try? manager.acquireWriteAccess(toFile: targetURL), let existing {
-            return existing
+        do {
+            if let existing = try manager.acquireWriteAccess(toFile: targetURL) {
+                return existing
+            }
+        } catch {
+            // A stale or revoked grant is repaired only after the user re-selects the resource below.
         }
 
         let panel = NSOpenPanel()
