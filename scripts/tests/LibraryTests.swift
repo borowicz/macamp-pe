@@ -845,6 +845,23 @@ func libraryTests() {
         let olderReader = LibraryDatabase(url: dbURL, migrations: LibraryDatabase.defaultMigrations)
         assertTrue(olderReader.isReadOnly && olderReader.schemaVersion == 3, "Older build refuses destructive changes on newer DB")
 
+        // 3. A failed migration keeps the prior schema read-only and preserves its pre-upgrade backup.
+        let failedDBURL = dir.appendingPathComponent("failed-migration.sqlite")
+        let versionOne = LibraryDatabase(url: failedDBURL, migrations: [LibraryDatabase.defaultMigrations[0]])
+        assertEqual(versionOne.schemaVersion, 1, "Test database is at schema v1 before upgrade")
+        let blocked = LibraryDatabase(url: failedDBURL, migrations: [(2, "ALTER TABLE missing_table ADD COLUMN grant_id TEXT;")])
+        assertEqual(blocked.schemaVersion, 1, "A failed migration leaves PRAGMA user_version unchanged")
+        assertTrue(blocked.isReadOnly && blocked.migrationBlocked,
+                   "A failed migration blocks writes rather than running against an incompatible schema")
+        assertTrue(FileManager.default.fileExists(atPath: failedDBURL.deletingPathExtension()
+            .appendingPathExtension("sqlite.v1.bak").path),
+                   "The database backup is present before the failed migration")
+        assertTrue(!blocked.saveLibrary(items: [], folders: [], views: [], playlists: []),
+                   "A database with a blocked migration rejects writes")
+        let v1Snapshot = blocked.loadLibrary()
+        assertTrue(v1Snapshot.folderGrantIDs.isEmpty,
+                   "A v1 database loads path-only folders without inventing grant IDs")
+
         // 3. Multi-source radio parsers: SomaFM, Icecast yp.xml, Custom M3U/PLS
         let somaJSON = #"{"channels":[{"id":"groovesalad","title":"Groove Salad","genre":"ambient|chill","listeners":"1234","playlists":[{"url":"https://somafm.com/groovesalad130.pls","format":"aac","quality":"highest"},{"url":"https://somafm.com/groovesalad.pls","format":"mp3","quality":"highest"}]}]}"#
         let soma = try RadioProviders.parseSomaFMJSON(Data(somaJSON.utf8))

@@ -219,8 +219,17 @@ private struct LibraryFolderAccessRepairSection: View {
     @State private var restoringPaths = Set<String>()
 
     var body: some View {
-        if !library.foldersRequiringAccess.isEmpty {
-            Win32GroupBox("Library folder access") {
+        VStack(alignment: .leading, spacing: 5) {
+            if let warning = library.persistenceWarning {
+                Win32GroupBox("Library storage") {
+                    Text(warning)
+                        .font(.system(size: 10))
+                        .foregroundColor(Win32Colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !library.foldersRequiringAccess.isEmpty {
+                Win32GroupBox("Library folder access") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("These folders have no working saved read grant. Select the same folder to restore access; library paths are not changed.")
                         .font(.system(size: 10))
@@ -254,6 +263,7 @@ private struct LibraryFolderAccessRepairSection: View {
                     }
                 }
             }
+        }
         }
     }
 

@@ -20,6 +20,8 @@ public final class LibraryDatabase: @unchecked Sendable {
 
     public let url: URL
     public private(set) var isReadOnly = false
+    /// True when an upgrade could not be safely completed; the on-disk database remains unchanged.
+    public private(set) var migrationBlocked = false
     public private(set) var schemaVersion: Int32 = 0
 
     private let lock = NSLock()
@@ -67,10 +69,21 @@ public final class LibraryDatabase: @unchecked Sendable {
             return
         }
         if current < targetVersion {
-            if current > 0 { backupBeforeMigration(version: current) }
+            if current > 0, !backupBeforeMigration(version: current) {
+                // Never attempt an upgrade without a restorable copy of the user's database.
+                self.isReadOnly = true
+                self.migrationBlocked = true
+                self.schemaVersion = current
+                return
+            }
             migrate(from: current, migrations: migrations)
         }
         self.schemaVersion = readUserVersion()
+        if self.schemaVersion < targetVersion {
+            // A failed SQL statement is rolled back by migrate(); preserve the previous schema read-only.
+            self.isReadOnly = true
+            self.migrationBlocked = true
+        }
 
         // First launch on 0.15: one-time import from legacy library.json (file is kept untouched for safe downgrade)
         if !existedBefore, let legacyJSONURL, FileManager.default.fileExists(atPath: legacyJSONURL.path) {
@@ -180,15 +193,30 @@ public final class LibraryDatabase: @unchecked Sendable {
         return sqlite3_column_int(stmt, 0)
     }
 
-    private func backupBeforeMigration(version: Int32) {
-        // Flush WAL before copying so the backup is self-contained
-        exec("PRAGMA wal_checkpoint(TRUNCATE);")
+    @discardableResult
+    private func backupBeforeMigration(version: Int32) -> Bool {
+        // Flush WAL before copying so the backup is self-contained.
+        guard exec("PRAGMA wal_checkpoint(TRUNCATE);") else { return false }
         let fm = FileManager.default
-        let backup = url.deletingPathExtension().appendingPathExtension("sqlite.v\(version).bak")
-        try? fm.removeItem(at: backup)
-        try? fm.copyItem(at: url, to: backup)
-        // Keep only the most recent migration backups
         let dir = url.deletingLastPathComponent()
+        let backup = url.deletingPathExtension().appendingPathExtension("sqlite.v\(version).bak")
+        let staging = dir.appendingPathComponent(".\(backup.lastPathComponent).tmp.\(UUID().uuidString)")
+
+        do {
+            try fm.copyItem(at: url, to: staging)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+            if fm.fileExists(atPath: backup.path) {
+                // Keep the previous backup if installing the new staged copy fails.
+                let previous = dir.appendingPathComponent("\(backup.deletingPathExtension().lastPathComponent).previous.\(UUID().uuidString).bak")
+                try fm.moveItem(at: backup, to: previous)
+            }
+            try fm.moveItem(at: staging, to: backup)
+        } catch {
+            try? fm.removeItem(at: staging)
+            return false
+        }
+
+        // Keep only the most recent migration backups after the new copy is safely in place.
         let prefix = url.deletingPathExtension().lastPathComponent + ".sqlite.v"
         let backups = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "bak" }
@@ -198,6 +226,7 @@ public final class LibraryDatabase: @unchecked Sendable {
                 return d0 > d1
             }
         for old in backups.dropFirst(Self.keptMigrationBackups) { try? fm.removeItem(at: old) }
+        return true
     }
 
     private func migrate(from current: Int32, migrations: [(Int32, String)]) {
@@ -247,11 +276,16 @@ public final class LibraryDatabase: @unchecked Sendable {
 
         var folders: [URL] = []
         var folderGrantIDs: [String: UUID] = [:]
-        withStatement("SELECT path, grant_id FROM library_folders ORDER BY path;") { stmt in
+        let folderQuery = schemaVersion >= 2
+            ? "SELECT path, grant_id FROM library_folders ORDER BY path;"
+            : "SELECT path FROM library_folders ORDER BY path;"
+        withStatement(folderQuery) { stmt in
             while sqlite3_step(stmt) == SQLITE_ROW {
                 let path = Self.text(stmt, 0)
                 folders.append(URL(fileURLWithPath: path))
-                if let id = UUID(uuidString: Self.text(stmt, 1)) { folderGrantIDs[path] = id }
+                if schemaVersion >= 2, let id = UUID(uuidString: Self.text(stmt, 1)) {
+                    folderGrantIDs[path] = id
+                }
             }
         }
 

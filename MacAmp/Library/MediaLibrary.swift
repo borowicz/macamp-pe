@@ -49,6 +49,7 @@ public final class MediaLibrary: ObservableObject {
     @Published public var playlists: [LibraryPlaylist] = []
     @Published public private(set) var scanningFolder: URL?
     @Published public private(set) var scannedCount = 0
+    @Published public private(set) var persistenceWarning: String?
 
     private let database: LibraryDatabase
 
@@ -61,6 +62,11 @@ public final class MediaLibrary: ObservableObject {
         views = snap.views
         playlists = snap.playlists
         if views.isEmpty { views = MediaLibrary.defaultViews }
+        if database.migrationBlocked {
+            persistenceWarning = "The Library database upgrade could not be completed safely. Existing data is available read-only; changes will not be saved."
+        } else if database.isReadOnly {
+            persistenceWarning = "The Library database was created by a newer MacAmp version and is open read-only."
+        }
     }
 
     /// Local Media ▸ Audio / Video, as Winamp ships them.
@@ -70,7 +76,13 @@ public final class MediaLibrary: ObservableObject {
     ]
 
     public func save() {
-        database.saveLibrary(items: items, folders: folders, folderGrantIDs: folderGrantIDs, views: views, playlists: playlists)
+        guard database.saveLibrary(items: items, folders: folders, folderGrantIDs: folderGrantIDs,
+                                   views: views, playlists: playlists) else {
+            if persistenceWarning == nil {
+                persistenceWarning = "The Library database could not save changes. Existing database contents were preserved."
+            }
+            return
+        }
     }
 
     // MARK: Folders and scanning
