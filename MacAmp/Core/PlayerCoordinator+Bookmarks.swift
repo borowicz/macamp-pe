@@ -162,7 +162,7 @@ extension PlayerCoordinator {
                 do {
                     let access = try acquireBookmarkReadLease(for: bookmark, using: manager)
                     var loaded: [TrackItem] = []
-                    await collectTracks(fromURLs: [access.lease.url]) { loaded += $0 }
+                    await collectTracks(fromURLs: [access.bookmark.url]) { loaded += $0 }
                     access.lease.close()
                     tracks += loaded
                     sourceURLs.append(access.bookmark.url)
