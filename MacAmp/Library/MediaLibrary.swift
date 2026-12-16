@@ -79,6 +79,10 @@ public final class MediaLibrary: ObservableObject {
     public func addDirectory(_ folder: URL, using accessManager: ResourceAccessManager) async throws {
         guard folder.isFileURL else { throw ResourceAccessError.fileURLRequired }
         let folder = folder.standardizedFileURL
+        guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              values.isDirectory == true, values.isSymbolicLink != true else {
+            throw ResourceAccessError.accessDenied(folder.lastPathComponent)
+        }
         let grant = try accessManager.remember(folder, kind: .directory, accessMode: .readOnly)
         if !folders.contains(folder) { folders.append(folder) }
         folderGrantIDs[folder.path] = grant.id
