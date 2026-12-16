@@ -116,6 +116,7 @@ public enum ResourceAccessError: LocalizedError {
     case fileURLRequired
     case grantNotFound(UUID)
     case accessDenied(String)
+    case writeAccessRequired(String)
 
     public var errorDescription: String? {
         switch self {
@@ -125,6 +126,8 @@ public enum ResourceAccessError: LocalizedError {
             return "The saved resource grant \(id.uuidString) no longer exists."
         case .accessDenied(let name):
             return "MacAmp no longer has permission to access \(name). Choose it again to restore access."
+        case .writeAccessRequired(let name):
+            return "MacAmp has no saved write permission for \(name). Choose the output folder again in Preferences."
         }
     }
 }
@@ -212,6 +215,34 @@ public final class ResourceAccessManager {
     public func acquireReadAccess(for url: URL) throws -> ScopedAccessLease? {
         guard let id = grantID(authorizingReadAccessTo: url) else { return nil }
         return try acquire(id)
+    }
+
+    /// Acquires a directory grant with explicit readWrite mode for a destination inside that directory.
+    /// A read-only grant, file grant, missing ID or unrelated path can never authorize a write.
+    public func acquireWriteAccess(to destination: URL, grantID: UUID) throws -> ScopedAccessLease {
+        guard destination.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        guard let grant = grantsByID[grantID] else { throw ResourceAccessError.grantNotFound(grantID) }
+        guard grant.kind == .directory, grant.accessMode == .readWrite else {
+            throw ResourceAccessError.writeAccessRequired(destination.lastPathComponent)
+        }
+
+        let resolved = try bookmarking.resolveBookmark(grant.bookmarkData)
+        guard resolved.url.isFileURL, Self.contains(destination, in: resolved.url) else {
+            throw ResourceAccessError.writeAccessRequired(destination.lastPathComponent)
+        }
+
+        let lease = try acquire(grantID)
+        guard lease.accessMode == .readWrite, Self.contains(destination, in: lease.url) else {
+            lease.close()
+            throw ResourceAccessError.writeAccessRequired(destination.lastPathComponent)
+        }
+        return lease
+    }
+
+    private static func contains(_ destination: URL, in directory: URL) -> Bool {
+        let root = directory.standardizedFileURL.path
+        let target = destination.standardizedFileURL.path
+        return target == root || target.hasPrefix(root.hasSuffix("/") ? root : root + "/")
     }
 
     public func acquire(_ id: UUID) throws -> ScopedAccessLease {

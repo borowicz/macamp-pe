@@ -211,27 +211,49 @@ extension PlayerCoordinator {
     func startDiskWriter(from track: TrackItem) {
         diskWriterTask?.cancel()
         guard let start = playlist.tracks.firstIndex(where: { $0.id == track.id }) else { return }
-        audioEngine.stop()
-        let tracks = Array(playlist.tracks[start...])
         let folder = persistence.state.diskWriterFolder
         let format = persistence.state.diskWriterFormat
+        let outputLease: ScopedAccessLease
+        let accessManager: ResourceAccessManager
+        do {
+            accessManager = try resourceAccessManager()
+            guard let grantID = persistence.state.diskWriterFolderGrantID else {
+                throw ResourceAccessError.writeAccessRequired(folder.lastPathComponent)
+            }
+            outputLease = try accessManager.acquireWriteAccess(to: folder, grantID: grantID)
+        } catch {
+            mainView.marquee.showTemporaryMessage("Disk Writer: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
+            return
+        }
+
+        audioEngine.stop()
+        let tracks = Array(playlist.tracks[start...])
         diskWriterTask = Task { @MainActor in
+            defer { outputLease.close() }
             var written = 0
             for (offset, item) in tracks.enumerated() {
                 guard !Task.isCancelled else { break }
                 playlist.currentIndex = start + offset
                 plView.needsDisplay = true
                 mainView.marquee.text = "Writing \(offset + 1)/\(tracks.count): \(item.displayName)"
+                var inputLease: ScopedAccessLease?
                 do {
-                    _ = try await DiskWriter.write(item, to: folder, format: format)
+                    if item.url.isFileURL {
+                        inputLease = try accessManager.acquireReadAccess(for: item.url)
+                        if inputLease == nil && !FileManager.default.isReadableFile(atPath: item.url.path) {
+                            throw ResourceAccessError.accessDenied(item.url.lastPathComponent)
+                        }
+                    }
+                    defer { inputLease?.close() }
+                    _ = try await DiskWriter.write(item, to: outputLease.url, format: format)
                     written += 1
                 } catch is CancellationError {
                     break
                 } catch {
-                    mainView.marquee.showTemporaryMessage("Disk Writer: can't write \(item.displayName)")
+                    mainView.marquee.showTemporaryMessage("Disk Writer: can't write \(item.displayName) — \(error.localizedDescription)")
                 }
             }
-            mainView.marquee.text = "Disk Writer: \(written) file(s) in \(folder.lastPathComponent)"
+            mainView.marquee.text = "Disk Writer: \(written) file(s) in \(outputLease.url.lastPathComponent)"
             diskWriterTask = nil
         }
     }

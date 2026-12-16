@@ -175,6 +175,18 @@ enum LibraryActions {
         let volume = cd.volume.standardizedFileURL.path
         let progress = RipProgress.shared
         guard !AudioCD.ripping.contains(volume) else { return }
+        let outputLease: ScopedAccessLease
+        do {
+            let manager = try coordinator.resourceAccessManager()
+            guard let grantID = state.cdRipFolderGrantID else {
+                throw ResourceAccessError.writeAccessRequired(state.cdRipFolder.lastPathComponent)
+            }
+            outputLease = try manager.acquireWriteAccess(to: state.cdRipFolder, grantID: grantID)
+        } catch {
+            progress.status[volume] = "[Error] \(error.localizedDescription)"
+            coordinator.mainView?.marquee.showTemporaryMessage("CD Ripping: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
+            return
+        }
         AudioCD.ripping.insert(volume)
         progress.status[volume] = "Extracting..."
         // The drive can't play and rip at once: stop playback from this disc
@@ -182,15 +194,20 @@ enum LibraryActions {
             coordinator.handleStop()
         }
         Task { @MainActor in
-            defer { AudioCD.ripping.remove(volume); progress.objectWillChange.send() }
+            defer {
+                outputLease.close()
+                AudioCD.ripping.remove(volume)
+                progress.objectWillChange.send()
+            }
             do {
-                let (files, failed) = try await cd.rip(tracks, to: state.cdRipFolder, template: state.cdRipTemplate, format: state.cdRipFormat, aacKbps: state.cdRipAACKbps,
+                let outputFolder = outputLease.url
+                let (files, failed) = try await cd.rip(tracks, to: outputFolder, template: state.cdRipTemplate, format: state.cdRipFormat, aacKbps: state.cdRipAACKbps,
                                                        writeTags: state.cdRipWriteTags) { i, n in progress.status[volume] = "Extracting track \(i) of \(n)..." }
                 if state.cdRipAddToLibrary, !files.isEmpty { MediaLibrary.shared.add(await MediaLibrary.readItems(files) { _ in }) }
                 var playlistError = ""
                 if files.count == cd.tracks.count { // 2.95: playlists only for an entire CD
                     do {
-                        try cd.writeRipPlaylists(files, to: state.cdRipFolder, template: state.cdRipPlaylistTemplate,
+                        try cd.writeRipPlaylists(files, to: outputLease.url, template: state.cdRipPlaylistTemplate,
                                                  m3u: state.cdRipM3U, extended: state.cdRipExtendedM3U, pls: state.cdRipPLS)
                     } catch {
                         playlistError = "; couldn't write the playlist: \(error.localizedDescription)"
@@ -201,7 +218,7 @@ enum LibraryActions {
                     }
                 }
                 let skipped = failed.isEmpty ? "" : "; couldn't read track(s) \(failed.map(String.init).joined(separator: ", "))"
-                progress.status[volume] = "Extracted \(files.count) track(s) to \(files.first?.deletingLastPathComponent().lastPathComponent ?? state.cdRipFolder.lastPathComponent)\(skipped)\(playlistError)"
+                progress.status[volume] = "Extracted \(files.count) track(s) to \(files.first?.deletingLastPathComponent().lastPathComponent ?? outputLease.url.lastPathComponent)\(skipped)\(playlistError)"
             } catch {
                 progress.status[volume] = "[Error] \(error.localizedDescription)"
             }

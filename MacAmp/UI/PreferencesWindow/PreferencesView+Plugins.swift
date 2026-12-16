@@ -177,10 +177,21 @@ extension PreferencesView {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.directoryURL = PersistenceManager.shared.state.diskWriterFolder
+        panel.prompt = "Grant Write Access"
+        panel.message = "Select the folder where Disk Writer may create audio files."
         if panel.runModal() == .OK, let url = panel.url {
-            viewModel.objectWillChange.send()
-            PersistenceManager.shared.state.diskWriterFolder = url
-            PersistenceManager.shared.scheduleSave()
+            do {
+                let manager = try PlayerCoordinator.shared.resourceAccessManager()
+                let panelLease = try manager.adoptOpenPanelURL(url, accessMode: .readWrite)
+                defer { panelLease.close() }
+                let grant = try manager.remember(url, kind: .directory, accessMode: .readWrite)
+                viewModel.objectWillChange.send()
+                PersistenceManager.shared.state.diskWriterFolder = url
+                PersistenceManager.shared.state.diskWriterFolderGrantID = grant.id
+                PersistenceManager.shared.scheduleSave()
+            } catch {
+                PlayerCoordinator.shared.mainView?.marquee.showTemporaryMessage("Couldn't grant Disk Writer access: \(error.localizedDescription)")
+            }
         }
     }
     
