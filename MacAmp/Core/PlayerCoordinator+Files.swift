@@ -313,7 +313,7 @@ extension PlayerCoordinator {
         let sourceLease = try manager.acquire(sourceGrantID)
         defer { sourceLease.close() }
 
-        let entries = await PlaylistIO.loadEntries(from: sourceLease.url)
+        var entries = await PlaylistIO.loadEntries(from: sourceLease.url, authorizedDirectories: [])
         let localEntries = entries.filter { $0.url.isFileURL }
         var scopeLeases: [String: ScopedAccessLease] = [:]
         var authorizedEntryIDs = Set<UUID>()
@@ -381,6 +381,13 @@ extension PlayerCoordinator {
         }
         // Re-attempt only entries that lacked a working grant. Newly selected resources are now persisted.
         needingSelection.forEach(acquireScope)
+
+        // CUE may name a missing extension (for example .flac when the user has a .wav rip).
+        // Re-resolve such alternatives only inside scopes that have already been granted.
+        let authorizedDirectories = Array(scopeLeases.values.map(\\.url))
+        entries = await PlaylistIO.loadEntries(from: sourceLease.url, authorizedDirectories: authorizedDirectories)
+        authorizedEntryIDs.removeAll()
+        entries.filter { $0.url.isFileURL }.forEach(acquireScope)
 
         var authorizedEntries: [TrackItem] = []
         var skippedLocalCount = 0
@@ -511,7 +518,7 @@ extension PlayerCoordinator {
     }
 
     nonisolated static func scanURLs(_ urls: [URL], recursive: Bool = true,
-                                     authorizedDirectories: [URL] = [],
+                                     authorizedDirectories: [URL]? = nil,
                                      found: ([TrackItem]) -> Void) async -> [URL] {
         var skins: [URL] = []
         var loose: [TrackItem] = []
@@ -559,7 +566,7 @@ extension PlayerCoordinator {
     /// A folder's audio files, recursively and in name order like Winamp's "Add directory", one directory per batch.
     /// They go in by file name: PlaylistModel.prefetchMetadata reads tags and lengths once they are in the list.
     private nonisolated static func scanFolder(_ folder: URL, recursive: Bool,
-                                                authorizedDirectories: [URL],
+                                                authorizedDirectories: [URL]?,
                                                 found: ([TrackItem]) -> Void) async {
         let audioExtensions = AppConstants.Audio.supportedExtensions
         let items = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
@@ -567,25 +574,32 @@ extension PlayerCoordinator {
         // The selected folder grant is authority for descendants only. CUE FILE lines outside its root
         // are untrusted references and are not passed to metadata readers or playback.
         let sheets = items.filter { $0.pathExtension.lowercased() == "cue" }
-            .compactMap { cue -> (url: URL, content: String, entries: [TrackItem], references: Set<URL>)? in
-                guard isWithinExplicitDirectoryGrant(cue, authorizedDirectories: authorizedDirectories),
-                      let data = try? Data(contentsOf: cue) else { return nil }
-                let content = TextEncoding.decode(data)
-                let entries = CueSheet.parse(content: content, baseURL: folder).filter {
-                    isWithinExplicitDirectoryGrant($0.url.withoutPlaybackRange,
-                                                    authorizedDirectories: authorizedDirectories)
+            .compactMap { cue -> (url: URL, entries: [TrackItem], references: Set<URL>)? in
+                if let authorizedDirectories {
+                    guard !authorizedDirectories.isEmpty,
+                          isWithinExplicitDirectoryGrant(cue, authorizedDirectories: authorizedDirectories) else { return nil }
                 }
-                let references = Set(CueSheet.referencedFiles(content: content, baseURL: folder).filter {
-                    isWithinExplicitDirectoryGrant($0, authorizedDirectories: authorizedDirectories)
-                })
-                return (cue, content, entries, references)
+                guard let data = try? Data(contentsOf: cue) else { return nil }
+                let content = TextEncoding.decode(data)
+                let entries = CueSheet.parse(content: content, baseURL: folder,
+                                             authorizedDirectories: authorizedDirectories).filter {
+                    authorizedDirectories.map {
+                        isWithinExplicitDirectoryGrant($0.url.withoutPlaybackRange, authorizedDirectories: $0)
+                    } ?? true
+                }
+                let references = Set(CueSheet.referencedFiles(content: content, baseURL: folder,
+                                                              authorizedDirectories: authorizedDirectories))
+                return (cue, entries, references)
             }
         let covered = Set(sheets.flatMap { $0.references })
         var entries: [TrackItem] = []
         for item in items where !Task.isCancelled {
             // Do not follow symlinks during recursive scans; a link can escape the chosen scope or loop to an ancestor.
             if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
-            guard isWithinExplicitDirectoryGrant(item, authorizedDirectories: authorizedDirectories) else { continue }
+            if let authorizedDirectories {
+                guard !authorizedDirectories.isEmpty,
+                      isWithinExplicitDirectoryGrant(item, authorizedDirectories: authorizedDirectories) else { continue }
+            }
             if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 guard recursive else { continue }
                 if !entries.isEmpty { found(entries) }
