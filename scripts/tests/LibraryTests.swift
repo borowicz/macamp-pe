@@ -168,7 +168,7 @@ func libraryTests() {
         assertEqual(library.items.map { $0.url.lastPathComponent }.sorted(), ["a.wav", "b.wav"], "Scan finds audio files in subfolders, skips others")
         assertEqual(MediaLibrary.audioFiles(in: dir).map(\.lastPathComponent).sorted(), ["a.wav", "b.wav"],
                     "Library scans skip file and directory symlinks that point outside the selected folder")
-        let linkedRoot = dir.deletingLastPathComponent().appendingPathComponent("library-root-link-\\(UUID().uuidString)")
+        let linkedRoot = dir.deletingLastPathComponent().appendingPathComponent("library-root-link-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: linkedRoot) }
         try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: dir)
         assertTrue(MediaLibrary.audioFiles(in: linkedRoot).isEmpty,
