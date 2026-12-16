@@ -137,8 +137,31 @@ public final class MediaLibrary: ObservableObject {
     }
 
     nonisolated static func audioFiles(in folder: URL) -> [URL] {
-        let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?.allObjects as? [URL] ?? []
-        return all.filter { AppConstants.Audio.supportedExtensions.contains($0.pathExtension.lowercased()) }
+        let manager = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        guard let rootValues = try? folder.resourceValues(forKeys: keys),
+              rootValues.isDirectory == true, rootValues.isSymbolicLink != true else { return [] }
+
+        var pending = [folder]
+        var files: [URL] = []
+        while let directory = pending.popLast() {
+            guard let children = try? manager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for child in children {
+                guard let values = try? child.resourceValues(forKeys: keys),
+                      values.isSymbolicLink != true else { continue }
+                if values.isDirectory == true {
+                    pending.append(child)
+                } else if values.isRegularFile == true,
+                          AppConstants.Audio.supportedExtensions.contains(child.pathExtension.lowercased()) {
+                    files.append(child)
+                }
+            }
+        }
+        return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     /// Tags and length of each file, a few files at a time.

@@ -157,6 +157,7 @@ extension PreferencesView {
                     note("Folders: " + (MediaLibrary.shared.folders.isEmpty ? "none" : MediaLibrary.shared.folders.map(\.path).joined(separator: ", ")))
                 }
             }
+            LibraryFolderAccessRepairSection()
         }
         .padding(8)
     }
@@ -207,6 +208,87 @@ extension PreferencesView {
         viewModel.objectWillChange.send()
         PersistenceManager.shared.state[keyPath: keyPath] = value
         PersistenceManager.shared.scheduleSave()
+    }
+}
+
+
+/// Re-authorizes path-only or revoked Media Library folders without silently remapping library items.
+private struct LibraryFolderAccessRepairSection: View {
+    @ObservedObject private var library = MediaLibrary.shared
+    @State private var status = ""
+    @State private var restoringPaths = Set<String>()
+
+    var body: some View {
+        if !library.foldersRequiringAccess.isEmpty {
+            Win32GroupBox("Library folder access") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("These folders have no working saved read grant. Select the same folder to restore access; library paths are not changed.")
+                        .font(.system(size: 10))
+                        .foregroundColor(Win32Colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(library.foldersRequiringAccess, id: \.standardizedFileURL.path) { folder in
+                                HStack(spacing: 6) {
+                                    Text(folder.path)
+                                        .font(.system(size: 10))
+                                        .foregroundColor(Win32Colors.text)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Win32Button(restoringPaths.contains(folder.standardizedFileURL.path) ? "Restoring..." : "Restore Access",
+                                                width: nil) {
+                                        restore(folder)
+                                    }
+                                    .disabled(restoringPaths.contains(folder.standardizedFileURL.path))
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 108)
+                    if !status.isEmpty {
+                        Text(status)
+                            .font(.system(size: 10))
+                            .foregroundColor(Win32Colors.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func restore(_ folder: URL) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = folder.deletingLastPathComponent()
+        panel.prompt = "Restore Access"
+        panel.message = "Select this same Media Library folder to restore its saved read access."
+        guard panel.runModal() == .OK, let selected = panel.url else { return }
+
+        let expectedPath = folder.standardizedFileURL.resolvingSymlinksInPath().path
+        let selectedPath = selected.standardizedFileURL.resolvingSymlinksInPath().path
+        guard selected.isFileURL, selectedPath == expectedPath else {
+            status = "Select the original folder. To use a different location, add it as a new Library folder."
+            return
+        }
+
+        let path = folder.standardizedFileURL.path
+        restoringPaths.insert(path)
+        Task { @MainActor in
+            defer { restoringPaths.remove(path) }
+            do {
+                let manager = try PlayerCoordinator.shared.resourceAccessManager()
+                let panelLease = try manager.adoptOpenPanelURL(selected)
+                defer { panelLease.close() }
+                try await library.addDirectory(selected, using: manager)
+                status = "Access restored and folder rescanned."
+            } catch {
+                status = "Couldn't restore \(folder.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
     }
 }
 
