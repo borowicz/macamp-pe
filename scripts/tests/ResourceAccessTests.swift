@@ -67,6 +67,28 @@ func resourceAccessTests() {
         let parentAttributesAfter = try! FileManager.default.attributesOfItem(atPath: jsonURL.deletingLastPathComponent().path)
         assertEqual(parentAttributesAfter[.posixPermissions] as? NSNumber, parentModeBefore, "Store does not change its parent directory permissions")
 
+        let corruptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacAmp-Corrupt-ResourceGrants-\\(UUID().uuidString).json")
+        let corruptData = Data("{not valid resource grant JSON".utf8)
+        try! corruptData.write(to: corruptURL)
+        defer {
+            try? FileManager.default.removeItem(at: corruptURL)
+            if let backup = JSONResourceGrantStore(fileURL: corruptURL).recoveryBackupURL {
+                try? FileManager.default.removeItem(at: backup)
+            }
+        }
+        let corruptStore = JSONResourceGrantStore(fileURL: corruptURL)
+        assertTrue((try? corruptStore.load())?.isEmpty == true,
+                   "Corrupt grants are recovered as an empty unauthorized store")
+        assertTrue(corruptStore.recoveryBackupURL.map { FileManager.default.fileExists(atPath: $0.path) } == true,
+                   "Corrupt grant bytes are preserved in a recovery backup")
+        assertEqual(try! Data(contentsOf: corruptStore.recoveryBackupURL!), corruptData,
+                    "The quarantine backup preserves the original resource-grant bytes")
+        assertTrue((try? corruptStore.load())?.isEmpty == true,
+                   "A recovered empty store loads normally on subsequent launches")
+        let recoveredPermissions = try! FileManager.default.attributesOfItem(atPath: corruptURL.path)
+        assertEqual((recoveredPermissions[.posixPermissions] as? NSNumber)?.intValue, 0o600,
+                    "Recovered grant store is rewritten with private permissions")
         let store = FakeResourceGrantStore()
         let bookmarking = FakeResourceBookmarking()
         let manager = try! ResourceAccessManager(store: store, bookmarking: bookmarking)

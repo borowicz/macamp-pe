@@ -41,14 +41,31 @@ public protocol ResourceGrantStore {
 
 public final class JSONResourceGrantStore: ResourceGrantStore {
     public let fileURL: URL
+    public private(set) var recoveryBackupURL: URL?
 
     public init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? PersistenceManager.shared.baseDir.appendingPathComponent("resource-grants.json")
     }
 
+    /// If the JSON is corrupt, preserve the exact bytes in a quarantine backup before resetting
+    /// the active store. No path is promoted into a grant during recovery.
     public func load() throws -> [ResourceGrant] {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
-        return try JSONDecoder().decode([ResourceGrant].self, from: Data(contentsOf: fileURL))
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: fileURL.path) else { return [] }
+        let data = try Data(contentsOf: fileURL)
+        do {
+            return try JSONDecoder().decode([ResourceGrant].self, from: data)
+        } catch {
+            let backup = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("\(fileURL.lastPathComponent).corrupt.\(UUID().uuidString).bak")
+            try manager.copyItem(at: fileURL, to: backup)
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+            recoveryBackupURL = backup
+            // Clear only after preserving the original file. If this fails, initialization fails
+            // without discarding the backup or the original corrupt bytes.
+            try save([])
+            return []
+        }
     }
 
     public func save(_ grants: [ResourceGrant]) throws {
