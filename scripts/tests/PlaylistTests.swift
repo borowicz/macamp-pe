@@ -602,8 +602,8 @@ func playlistTests() {
                    "A local non-media document is not eligible for playlist metadata reads")
         assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(string: "https://radio.example.com/live")!),
                    "Remote stream URLs do not require a local file extension grant")
-        assertTrue(!PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/folder.mp3")),
-                   "Directory validation remains a separate post-grant check")
+        assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/folder.mp3")),
+                   "Extension filtering does not stat a local path before access is granted")
     }
 
     testGroup("CUE source authorization boundaries") {
