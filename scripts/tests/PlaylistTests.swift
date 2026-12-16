@@ -663,6 +663,9 @@ func playlistTests() {
         assertEqual(CueSheet.locate("album.flac", baseURL: dir, authorizedDirectories: [dir]).standardizedFileURL,
                     album.standardizedFileURL,
                     "An alternate extension is resolved only inside the selected directory")
+        assertEqual(CueSheet.locate("album.flac", baseURL: dir, authorizedDirectories: [album]).standardizedFileURL,
+                    album.standardizedFileURL,
+                    "An explicitly selected converted file can authorize its same-stem CUE alternative")
         assertEqual(CueSheet.locate("album.flac", baseURL: dir,
                                     authorizedDirectories: [URL(fileURLWithPath: "/tmp/other-scope", isDirectory: true)]).standardizedFileURL,
                     dir.appendingPathComponent("album.flac").standardizedFileURL,

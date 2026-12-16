@@ -404,8 +404,17 @@ extension PlayerCoordinator {
                     panelLeases.append(lease)
                     var isDirectory = ObjCBool(false)
                     guard FileManager.default.fileExists(atPath: selected.path, isDirectory: &isDirectory) else { continue }
-                    _ = try manager.remember(selected, kind: isDirectory.boolValue ? .directory : .file,
-                                             accessMode: .readOnly)
+                    let grant = try manager.remember(selected, kind: isDirectory.boolValue ? .directory : .file,
+                                                      accessMode: .readOnly)
+                    // Keep the newly authorized root alive while CUE entries are re-resolved and
+                    // metadata is read. This also covers a selected .wav matching a .flac FILE line.
+                    let selectedLease = try manager.acquire(grant.id)
+                    let selectedKey = selectedLease.url.standardizedFileURL.path
+                    if scopeLeases[selectedKey] == nil {
+                        scopeLeases[selectedKey] = selectedLease
+                    } else {
+                        selectedLease.close()
+                    }
                 }
             }
         }
