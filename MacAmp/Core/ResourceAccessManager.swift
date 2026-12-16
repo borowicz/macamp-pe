@@ -217,6 +217,21 @@ public final class ResourceAccessManager {
         return try acquire(id)
     }
 
+    /// Acquires an exact, persisted read-only directory grant.
+    /// Unlike acquireReadAccess(for:), this deliberately does not inherit access from a parent folder:
+    /// a mounted volume must be selected by the user as that volume, not covered by a broad /Volumes grant.
+    public func acquireReadAccess(toDirectory url: URL) throws -> ScopedAccessLease? {
+        guard url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        let targetPath = url.standardizedFileURL.path
+        let grantID = grantsByID.values.first { grant in
+            guard grant.kind == .directory, grant.accessMode == .readOnly,
+                  let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData) else { return false }
+            return resolved.url.isFileURL && resolved.url.standardizedFileURL.path == targetPath
+        }?.id
+        guard let grantID else { return nil }
+        return try acquire(grantID)
+    }
+
     /// Acquires a directory grant with explicit readWrite mode for a destination inside that directory.
     /// A read-only grant, file grant, missing ID or unrelated path can never authorize a write.
     public func acquireWriteAccess(to destination: URL, grantID: UUID) throws -> ScopedAccessLease {

@@ -158,12 +158,35 @@ enum LibraryActions {
         MediaLibrary.shared.createPlaylist(named: "Playlist \(MediaLibrary.shared.playlists.count + 1)", tracks: tracks)
     }
 
+    /// Acquires only the exact CD-volume grant. Unsandboxed builds retain their normal filesystem flow.
+    private static func acquireCDSourceReadLease(for volume: URL, using manager: ResourceAccessManager) throws -> ScopedAccessLease? {
+        if let lease = try manager.acquireReadAccess(toDirectory: volume) { return lease }
+        guard AudioCD.isReadableWithoutSecurityScope(volume: volume) else {
+            throw ResourceAccessError.accessDenied(volume.lastPathComponent)
+        }
+        return nil
+    }
+
     /// Plays CD tracks at once; MusicBrainz names replace "Track N" in the playlist when they arrive.
     static func playCD(_ cd: AudioCD, tracks: [TrackItem], enqueue: Bool) {
+        let sourceLease: ScopedAccessLease?
+        if cd.album.isEmpty {
+            do {
+                sourceLease = try acquireCDSourceReadLease(for: cd.volume, using: coordinator.resourceAccessManager())
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage(error.localizedDescription, duration: AppConstants.Marquee.noticeDuration)
+                return
+            }
+        } else {
+            sourceLease = nil
+        }
+
         play(tracks, enqueue: enqueue)
         guard cd.album.isEmpty else { return }
+        let volume = sourceLease?.url ?? cd.volume
         Task { @MainActor in
-            guard let named = await AudioCD.named(volume: cd.volume) else { return }
+            defer { sourceLease?.close() }
+            guard let named = await AudioCD.named(volume: volume) else { return }
             for track in named.tracks { coordinator.playlist.updateTrack(url: track.url, artist: track.artist, title: track.title) }
             coordinator.plView?.needsDisplay = true
         }
@@ -175,14 +198,17 @@ enum LibraryActions {
         let volume = cd.volume.standardizedFileURL.path
         let progress = RipProgress.shared
         guard !AudioCD.ripping.contains(volume) else { return }
+        var sourceLease: ScopedAccessLease?
         let outputLease: ScopedAccessLease
         do {
             let manager = try coordinator.resourceAccessManager()
+            sourceLease = try acquireCDSourceReadLease(for: cd.volume, using: manager)
             guard let grantID = state.cdRipFolderGrantID else {
                 throw ResourceAccessError.writeAccessRequired(state.cdRipFolder.lastPathComponent)
             }
             outputLease = try manager.acquireWriteAccess(to: state.cdRipFolder, grantID: grantID)
         } catch {
+            sourceLease?.close()
             progress.status[volume] = "[Error] \(error.localizedDescription)"
             coordinator.mainView?.marquee.showTemporaryMessage("CD Ripping: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
             return
@@ -195,6 +221,7 @@ enum LibraryActions {
         }
         Task { @MainActor in
             defer {
+                sourceLease?.close()
                 outputLease.close()
                 AudioCD.ripping.remove(volume)
                 progress.objectWillChange.send()

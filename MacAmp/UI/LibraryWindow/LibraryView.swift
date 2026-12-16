@@ -347,6 +347,7 @@ struct CDPage: View {
     @State private var cd: AudioCD?
     @State private var selection = Set<String>()
     @State private var status = ""
+    @State private var accessRequired = false
     @ObservedObject private var progress = RipProgress.shared
 
     var body: some View {
@@ -373,26 +374,98 @@ struct CDPage: View {
                 play(rows, enqueue: PersistenceManager.shared.state.libraryDoubleClickEnqueues != shift)
             }
             HStack(spacing: 3) {
-                GenexButton("Play CD") { play(tracks, enqueue: false) }
-                GenexButton("Enqueue CD") { play(tracks, enqueue: true) }
-                GenexButton("Play selected") { play(picked, enqueue: false) }.disabled(picked.isEmpty)
-                GenexButton("Enqueue selected") { play(picked, enqueue: true) }.disabled(picked.isEmpty)
+                if accessRequired {
+                    GenexButton("Grant Read Access") { restoreAccess() }.disabled(ripping)
+                }
+                GenexButton("Play CD") { play(tracks, enqueue: false) }.disabled(cd == nil || ripping)
+                GenexButton("Enqueue CD") { play(tracks, enqueue: true) }.disabled(cd == nil || ripping)
+                GenexButton("Play selected") { play(picked, enqueue: false) }.disabled(picked.isEmpty || ripping)
+                GenexButton("Enqueue selected") { play(picked, enqueue: true) }.disabled(picked.isEmpty || ripping)
                 GenexButton("Extract") {
                     guard let cd else { return }
-                    LibraryActions.rip(cd, tracks: (picked.isEmpty ? tracks : picked).map(\.trackNumber))
-                }.disabled(ripping)
+                    LibraryActions.rip(cd, tracks: (picked.isEmpty ? tracks : picked).map(\\.trackNumber))
+                }.disabled(cd == nil || ripping)
                 GenexButton("Eject CD") { try? NSWorkspace.shared.unmountAndEjectDevice(at: disc) }.disabled(ripping)
                 Text(progress.status[volume] ?? status).font(.system(size: 10)).foregroundColor(theme.windowText).lineLimit(1)
                 Spacer(minLength: 0)
             }
         }
         .task(id: disc) {
-            cd = AudioCD(volume: disc)
-            status = cd == nil ? "Not an audio CD" : "Looking up MusicBrainz..."
-            if cd != nil, let found = await AudioCD.named(volume: disc) {
-                cd = found
-                status = found.album.isEmpty ? "Disc not found on MusicBrainz" : ""
+            cd = nil
+            selection.removeAll()
+            await loadUsingSavedAccess()
+        }
+    }
+
+    /// Reuse only an exact read-only bookmark for this mounted volume. A grant for /Volumes or a file
+    /// inside the volume must not authorize directory enumeration of the CD.
+    @MainActor
+    private func loadUsingSavedAccess() async {
+        do {
+            let manager = try PlayerCoordinator.shared.resourceAccessManager()
+            if let lease = try manager.acquireReadAccess(toDirectory: disc) {
+                await loadDisc(at: lease.url, holding: lease)
+                return
             }
+        } catch {
+            accessRequired = true
+            status = "CD access unavailable — restore access"
+            return
+        }
+
+        guard AudioCD.isReadableWithoutSecurityScope(volume: disc) else {
+            accessRequired = true
+            status = "Grant read access to inspect this CD"
+            return
+        }
+        await loadDisc(at: disc, holding: nil)
+    }
+
+    /// The selection must be the exact mounted volume shown in Devices. This prevents a broad or
+    /// accidentally selected parent folder from being remembered as CD authorization.
+    @MainActor
+    private func restoreAccess() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = disc.deletingLastPathComponent()
+        panel.prompt = "Grant Read Access"
+        panel.message = "Select this mounted CD volume to let MacAmp inspect and play its audio tracks."
+        guard panel.runModal() == .OK, let selected = panel.url else { return }
+
+        let expectedPath = disc.standardizedFileURL.resolvingSymlinksInPath().path
+        let selectedPath = selected.standardizedFileURL.resolvingSymlinksInPath().path
+        guard selected.isFileURL, selectedPath == expectedPath else {
+            status = "Select the mounted CD volume itself"
+            return
+        }
+
+        do {
+            let manager = try PlayerCoordinator.shared.resourceAccessManager()
+            let panelLease = try manager.adoptOpenPanelURL(selected)
+            defer { panelLease.close() }
+            _ = try manager.remember(selected, kind: .directory, accessMode: .readOnly)
+            guard let lease = try manager.acquireReadAccess(toDirectory: selected) else {
+                throw ResourceAccessError.accessDenied(selected.lastPathComponent)
+            }
+            Task { @MainActor in await loadDisc(at: lease.url, holding: lease) }
+        } catch {
+            accessRequired = true
+            status = "Could not grant CD access: \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    private func loadDisc(at volume: URL, holding lease: ScopedAccessLease?) async {
+        defer { lease?.close() }
+        accessRequired = false
+        cd = AudioCD(volume: volume)
+        status = cd == nil ? "Not an audio CD" : "Looking up MusicBrainz..."
+        guard cd != nil else { return }
+        if let found = await AudioCD.named(volume: volume) {
+            cd = found
+            status = found.album.isEmpty ? "Disc not found on MusicBrainz" : ""
         }
     }
 
