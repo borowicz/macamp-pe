@@ -79,8 +79,7 @@ public final class MediaLibrary: ObservableObject {
     public func addDirectory(_ folder: URL, using accessManager: ResourceAccessManager) async throws {
         guard folder.isFileURL else { throw ResourceAccessError.fileURLRequired }
         let folder = folder.standardizedFileURL
-        guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-              values.isDirectory == true, values.isSymbolicLink != true else {
+        guard Self.isSafeDirectoryRoot(folder) else {
             throw ResourceAccessError.accessDenied(folder.lastPathComponent)
         }
         let grant = try accessManager.remember(folder, kind: .directory, accessMode: .readOnly)
@@ -116,6 +115,9 @@ public final class MediaLibrary: ObservableObject {
             do {
                 let lease = try accessManager.acquire(grantID)
                 defer { lease.close() }
+                guard Self.isSafeDirectoryRoot(lease.url) else {
+                    throw ResourceAccessError.accessDenied(folder.lastPathComponent)
+                }
                 unavailableFolderPaths.remove(path)
                 await scan(lease.url)
             } catch {
@@ -140,11 +142,15 @@ public final class MediaLibrary: ObservableObject {
         save()
     }
 
+    nonisolated static func isSafeDirectoryRoot(_ folder: URL) -> Bool {
+        guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
+        return values.isDirectory == true && values.isSymbolicLink == false
+    }
+
     nonisolated static func audioFiles(in folder: URL) -> [URL] {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
-        guard let rootValues = try? folder.resourceValues(forKeys: keys),
-              rootValues.isDirectory == true, rootValues.isSymbolicLink != true else { return [] }
+        guard isSafeDirectoryRoot(folder) else { return [] }
 
         var pending = [folder]
         var files: [URL] = []
@@ -156,7 +162,7 @@ public final class MediaLibrary: ObservableObject {
             ) else { continue }
             for child in children {
                 guard let values = try? child.resourceValues(forKeys: keys),
-                      values.isSymbolicLink != true else { continue }
+                      values.isSymbolicLink == false else { continue }
                 if values.isDirectory == true {
                     pending.append(child)
                 } else if values.isRegularFile == true,

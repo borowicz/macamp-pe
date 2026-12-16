@@ -171,6 +171,8 @@ func libraryTests() {
         let linkedRoot = dir.deletingLastPathComponent().appendingPathComponent("library-root-link-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: linkedRoot) }
         try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: dir)
+        assertTrue(!MediaLibrary.isSafeDirectoryRoot(linkedRoot),
+                   "A symbolic link is never accepted as a library root")
         assertTrue(MediaLibrary.audioFiles(in: linkedRoot).isEmpty,
                    "A selected root symlink is not recursively scanned")
         let linkedRootLease = try manager.adoptOpenPanelURL(linkedRoot)
