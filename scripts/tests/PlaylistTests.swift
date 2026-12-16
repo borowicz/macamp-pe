@@ -666,7 +666,7 @@ func playlistTests() {
         let cueURL = dir.appendingPathComponent("album.cue")
         try cue.write(to: cueURL, atomically: true, encoding: .utf8)
 
-        let entries = CueSheet.parse(content: cue, baseURL: dir)
+        let entries = CueSheet.parse(content: cue, baseURL: dir, authorizedDirectories: [dir])
         assertEqual(entries.count, 3, "Audio tracks only (data track skipped)")
         assertEqual(entries.map(\.title), ["Группа крови", "Закрой за мной дверь", "Последний герой"], "Track titles")
         assertEqual(entries.map(\.artist), ["Кино", "Виктор Цой", "Кино"], "Track performer, else the album performer")

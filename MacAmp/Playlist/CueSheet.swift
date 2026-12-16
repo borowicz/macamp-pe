@@ -45,7 +45,7 @@ public enum CueSheet {
     }
 
     /// Entries for a sheet; titles are "Performer - Title" like the rest of the playlist.
-    public static func parse(content: String, baseURL: URL, authorizedDirectories: [URL]? = nil) -> [TrackItem] {
+    public static func parse(content: String, baseURL: URL, authorizedDirectories: [URL]? = []) -> [TrackItem] {
         struct Track { var file: URL; var title = ""; var performer = ""; var start: TimeInterval? }
         var albumPerformer = ""
         var file: URL?
@@ -90,7 +90,7 @@ public enum CueSheet {
 
     /// Files a sheet points to (to skip them when the folder is added, so the album isn't listed twice).
     public static func referencedFiles(content: String, baseURL: URL,
-                                       authorizedDirectories: [URL]? = nil) -> [URL] {
+                                       authorizedDirectories: [URL]? = []) -> [URL] {
         content.components(separatedBy: .newlines).compactMap { raw in
             let (command, rest) = split(raw.trimmingCharacters(in: .whitespaces))
             return command == "FILE"
@@ -102,7 +102,7 @@ public enum CueSheet {
 
     /// The FILE line's file, or a same-folder alternative extension for a converted rip.
     /// When roots are supplied, existence checks are restricted to those explicitly authorized scopes.
-    static func locate(_ name: String, baseURL: URL, authorizedDirectories: [URL]? = nil) -> URL {
+    static func locate(_ name: String, baseURL: URL, authorizedDirectories: [URL]? = []) -> URL {
         let url = PlaylistIO.resolveEntry(name, baseURL: baseURL, decodePercentEncoding: false)
         let mayProbeOriginal: Bool
         if let authorizedDirectories {
