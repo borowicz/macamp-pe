@@ -424,7 +424,8 @@ func playlistTests() {
         assertEqual(PlaylistIO.resolveEntry("http://radio.example.com/stream", baseURL: base).absoluteString, "http://radio.example.com/stream", "Stream URLs stay URLs")
         let home = PlaylistIO.resolveEntry("~/Music/x.mp3", baseURL: base)
         assertTrue(home.path.hasSuffix("/Music/x.mp3") && !home.path.contains("~"), "~ expands to the home folder (\(home.path))")
-        let encodedMissing = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base)
+        let encodedMissing = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base,
+                                                           decodePercentEncoding: true)
         assertEqual(encodedMissing.lastPathComponent, "not-created yet.mp3",
                     "Percent-encoded playlist paths decode without probing the referenced file")
         let legacyLiteralPercent = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base,

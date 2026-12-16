@@ -99,7 +99,8 @@ public enum PlaylistIO {
         // MacAmp's own "#t=start,end" (a CUE track) or "#track=N" (a song of an NSF) after the path; a "#" that is
         // part of a file name ("Song #1.mp3") stays in it: it isn't one of those
         if fragment, let hash = entry.lastIndex(of: "#") {
-            let file = resolveEntry(String(entry[..<hash]), baseURL: baseURL, fragment: false)
+            let file = resolveEntry(String(entry[..<hash]), baseURL: baseURL, fragment: false,
+                                    decodePercentEncoding: decodePercentEncoding)
             var components = URLComponents(url: file, resolvingAgainstBaseURL: false)
             components?.fragment = String(entry[entry.index(after: hash)...])
             if let part = components?.url, part.playbackRange != nil || part.song != nil { return part }
