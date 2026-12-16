@@ -162,7 +162,7 @@ func resourceAccessTests() {
         do {
             _ = try manager.acquireWriteAccess(to: nestedTrackURL, grantID: readOnly.id)
             assertTrue(false, "A read-only directory grant cannot authorize a write")
-        } catch ResourceAccessError.writeAccessRequired {
+        } catch ResourceAccessError.writeAccessRequired(_) {
             assertTrue(true, "Read-only grants are rejected for output")
         } catch {
             assertTrue(false, "Unexpected error: \(error)")
@@ -170,7 +170,7 @@ func resourceAccessTests() {
         do {
             _ = try manager.acquireWriteAccess(to: nestedTrackURL, grantID: readWrite.id)
             assertTrue(false, "A readWrite file grant cannot authorize a directory destination")
-        } catch ResourceAccessError.writeAccessRequired {
+        } catch ResourceAccessError.writeAccessRequired(_) {
             assertTrue(true, "File grants are rejected as output directories")
         } catch {
             assertTrue(false, "Unexpected error: \(error)")
@@ -189,7 +189,7 @@ func resourceAccessTests() {
         do {
             _ = try manager.acquireWriteAccess(to: URL(fileURLWithPath: "/tmp/Outside/track.flac"), grantID: outputGrant.id)
             assertTrue(false, "A write grant cannot authorize an outside path")
-        } catch ResourceAccessError.writeAccessRequired {
+        } catch ResourceAccessError.writeAccessRequired(_) {
             assertTrue(true, "Output destinations must stay inside the selected folder")
         } catch {
             assertTrue(false, "Unexpected error: \(error)")

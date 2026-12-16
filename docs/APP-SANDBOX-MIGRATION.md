@@ -185,11 +185,15 @@ Implemented so far:
 - Preferences ▸ Bookmarks has a `Restore Access` action. It verifies an existing exact-file/parent-directory grant or asks the user to re-select the file in `NSOpenPanel`; the replacement bookmark URL and read-only grant ID are saved together.
 - Opening a legacy bookmark first checks whether an existing persistent grant already covers the URL. If not, it requires explicit file selection before reading the file.
 
+The following Stage 2 integrations are now implemented:
+
+- Disk Writer and CD Ripping output folders persist explicit directory `readWrite` grant IDs. Their write operations acquire a destination lease; Disk Writer also acquires a source read lease per track. CD Ripping holds its destination lease through audio encoding, tag writing, library ingestion and M3U/PLS generation.
+
 Still outstanding before Stage 2 can be considered complete:
 
 - M3U/PLS/CUE references remain untrusted playlist data. Selecting a playlist grants access to the playlist file only; referenced local tracks are **not** automatically granted. The user must separately select the track or its containing folder.
-- Disk Writer and CD Ripping output folders now persist explicit directory `readWrite` grant IDs. Their write operations acquire a destination lease; Disk Writer also acquires a source read lease per track. CD Ripping holds its destination lease through audio encoding, tag writing, library ingestion and M3U/PLS generation.
 - Tag editing of existing library files, generic export destinations and other write paths outside Disk Writer/CD Ripping are not yet integrated with explicit `readWrite` grants.
+- Audio CD source-volume access still needs an explicit bookmark/reauthorization path before a sandboxed release.
 - The legacy path-only Media Library folders have a repair state but do not yet have a complete reauthorization UI.
 
 The production app remains unsandboxed throughout Stage 2. Do not enable production entitlements until all file consumers and write paths have been migrated and macOS regression tests pass.
