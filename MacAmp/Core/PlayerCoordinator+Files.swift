@@ -588,8 +588,12 @@ extension PlayerCoordinator {
             if skinExtensions.contains(ext) {
                 skins.append(url)
             } else if playlistExtensions.contains(ext) {
-                // Top-level playlists must pass through loadAuthorizedPlaylistTracks on the main actor.
-                // This background scanner never dereferences untrusted playlist paths.
+                if authorizedDirectories == nil {
+                    // Legacy unsandboxed scanner entry point retained for tests and internal callers.
+                    loose.append(contentsOf: await PlaylistIO.loadEntries(from: url))
+                }
+                // Production scans pass explicit roots; top-level playlists are handled by the
+                // grant-aware loader on the main actor, never by this detached scanner.
                 continue
             } else {
                 var isDir: ObjCBool = false

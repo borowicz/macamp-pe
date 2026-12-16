@@ -62,7 +62,7 @@ public enum PlaylistIO {
                     nextTitle = String(parts[1]).trimmingCharacters(in: .whitespaces)
                 }
             } else if !line.hasPrefix("#") {
-                let trackURL = resolveEntry(line, baseURL: baseURL)
+                let trackURL = resolveEntry(line, baseURL: baseURL, decodePercentEncoding: true)
                 
                 let title = nextTitle.isEmpty ? trackURL.deletingPathExtension().lastPathComponent : displayTitle(nextTitle, for: trackURL)
                 let item = TrackItem.entry(url: trackURL, title: title, duration: nextDuration)
@@ -87,7 +87,8 @@ public enum PlaylistIO {
     /// absolute and relative paths, `file://` URLs, Windows backslashes, and percent-encoded paths
     /// (e.g. `mp3/%D0%9A%D0%B8%D0%BD%D0%BE.mp3` from yt-dlp / foobar2000 / VLC exports).
     /// `fragment`: look for MacAmp's own fragment (once: the file part before it is resolved without, so many "#" don't recurse)
-    static func resolveEntry(_ rawEntry: String, baseURL: URL, fragment: Bool = true) -> URL {
+    static func resolveEntry(_ rawEntry: String, baseURL: URL, fragment: Bool = true,
+                            decodePercentEncoding: Bool? = nil) -> URL {
         let entry = rawEntry.trimmingCharacters(in: .whitespaces)
         if entry.lowercased().hasPrefix("file://"), let url = URL(string: entry) {
             return url
@@ -117,12 +118,19 @@ public enum PlaylistIO {
             }
             return url.standardizedFileURL
         }
-        // Playlist locations use URI percent-encoding. Decode deterministically instead of probing
-        // whether either path exists before the referenced resource has been authorized.
-        if path.contains("%"), let decoded = path.removingPercentEncoding {
+        let literal = fileURL(path)
+        if decodePercentEncoding == true, path.contains("%"), let decoded = path.removingPercentEncoding {
             return fileURL(decoded)
         }
-        return fileURL(path)
+        if decodePercentEncoding == false { return literal }
+
+        // Compatibility mode for direct callers: prefer an existing literal filename, then try URI decoding.
+        if !FileManager.default.fileExists(atPath: literal.path),
+           path.contains("%"), let decoded = path.removingPercentEncoding {
+            let candidate = fileURL(decoded)
+            if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        }
+        return literal
     }
     
     // MARK: - XSPF Parser (VLC's native playlist format)
@@ -159,7 +167,7 @@ public enum PlaylistIO {
         parser.delegate = collector
         parser.parse()
         return collector.entries.map { entry in
-            let url = resolveEntry(entry.location, baseURL: baseURL)
+            let url = resolveEntry(entry.location, baseURL: baseURL, decodePercentEncoding: true)
             let title = entry.title.isEmpty ? url.deletingPathExtension().lastPathComponent
                 : (entry.creator.isEmpty ? entry.title : "\(entry.creator) - \(entry.title)")
             return TrackItem.entry(url: url, title: title, duration: entry.durationMs / 1000)
@@ -195,7 +203,7 @@ public enum PlaylistIO {
         
         for idx in files.keys.sorted() {
             guard let path = files[idx] else { continue }
-            let trackURL = resolveEntry(path, baseURL: baseURL)
+            let trackURL = resolveEntry(path, baseURL: baseURL, decodePercentEncoding: true)
             let title = titles[idx] ?? trackURL.deletingPathExtension().lastPathComponent
             let dur = lengths[idx] ?? 0
             items.append(TrackItem.entry(url: trackURL, title: title, duration: dur))
@@ -214,6 +222,7 @@ public enum PlaylistIO {
             let prefix = folder.standardizedFileURL.path + "/"
             if path.hasPrefix(prefix) { path = String(path.dropFirst(prefix.count)) }
         }
+        path = path.replacingOccurrences(of: "%", with: "%25")
         let part = track.url.playbackRange != nil || track.url.song != nil
         return path + (part ? track.url.fragment.map { "#" + $0 } ?? "" : "")
     }

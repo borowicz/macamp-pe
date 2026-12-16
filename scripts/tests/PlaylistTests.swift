@@ -427,6 +427,10 @@ func playlistTests() {
         let encodedMissing = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base)
         assertEqual(encodedMissing.lastPathComponent, "not-created yet.mp3",
                     "Percent-encoded playlist paths decode without probing the referenced file")
+        let legacyLiteralPercent = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base,
+                                                           decodePercentEncoding: false)
+        assertEqual(legacyLiteralPercent.lastPathComponent, "not-created%20yet.mp3",
+                    "Literal CUE/filesystem paths preserve percent sequences")
 
         // Saving with relative paths: files under the playlist's folder relative, others absolute; round-trips
         let saveTracks = [song, near, far].map { TrackItem(url: $0, title: $0.lastPathComponent) } + [TrackItem(url: URL(string: "http://radio.example.com/stream")!, title: "r")]
@@ -445,6 +449,13 @@ func playlistTests() {
         }
         try PlaylistIO.save(tracks: saveTracks, to: music.appendingPathComponent("absolute.m3u"))
         assertTrue(try String(contentsOf: music.appendingPathComponent("absolute.m3u"), encoding: .utf8).contains(near.standardizedFileURL.path), "Absolute paths by default")
+        let percentFile = music.appendingPathComponent("literal%20name.mp3")
+        FileManager.default.createFile(atPath: percentFile.path, contents: Data())
+        let percentPlaylist = music.appendingPathComponent("percent.m3u")
+        try PlaylistIO.save(tracks: [TrackItem(url: percentFile, title: "percent")], to: percentPlaylist)
+        let percentReloaded = awaitValue { await PlaylistIO.loadEntries(from: percentPlaylist) }
+        assertEqual(percentReloaded.first?.url.standardizedFileURL, percentFile.standardizedFileURL,
+                    "MacAmp playlists escape literal percent signs and round-trip those filenames")
 
         // A VLC playlist (the kind that failed to open) loads with every file found
         let m3u = "#EXTM3U\n#EXTINF:123,Группа крови\nmp3/%231%20%D0%93%D1%80%D1%83%D0%BF%D0%BF%D0%B0%20%D0%BA%D1%80%D0%BE%D0%B2%D0%B8%20%5Bx%5D.mp3\n#EXTINF:60,Кукушка\nКукушка.mp3\n"

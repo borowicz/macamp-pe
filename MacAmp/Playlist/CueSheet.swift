@@ -103,7 +103,7 @@ public enum CueSheet {
     /// The FILE line's file, or a same-folder alternative extension for a converted rip.
     /// When roots are supplied, existence checks are restricted to those explicitly authorized scopes.
     static func locate(_ name: String, baseURL: URL, authorizedDirectories: [URL]? = nil) -> URL {
-        let url = PlaylistIO.resolveEntry(name, baseURL: baseURL)
+        let url = PlaylistIO.resolveEntry(name, baseURL: baseURL, decodePercentEncoding: false)
         let mayProbeOriginal: Bool
         if let authorizedDirectories {
             mayProbeOriginal = !authorizedDirectories.isEmpty
