@@ -461,9 +461,14 @@ extension PlaylistWindowView {
         panel.nameFieldStringValue = "playlist.m3u"
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                try PlaylistIO.save(tracks: playlist.tracks, to: url, relativePaths: PersistenceManager.shared.state.savePlaylistRelativePaths)
+                let manager = try PlayerCoordinator.shared.resourceAccessManager()
+                let lease = try manager.adoptOpenPanelURL(url, accessMode: .readWrite)
+                defer { lease.close() }
+                try PlaylistIO.save(tracks: playlist.tracks, to: lease.url,
+                                    relativePaths: PersistenceManager.shared.state.savePlaylistRelativePaths)
             } catch {
-                PlayerCoordinator.shared.mainView?.marquee.showTemporaryMessage("Cannot save playlist")
+                PlayerCoordinator.shared.mainView?.marquee.showTemporaryMessage(
+                    "Cannot save playlist: \(error.localizedDescription)")
             }
         }
     }
