@@ -194,5 +194,22 @@ func resourceAccessTests() {
         } catch {
             assertTrue(false, "Unexpected error: \(error)")
         }
+
+        let mountedCD = sourceURL.appendingPathComponent("Mounted CD", isDirectory: true)
+        assertTrue(try! manager.acquireReadAccess(toDirectory: mountedCD) == nil,
+                   "A parent-folder grant does not authorize a mounted CD volume")
+        assertTrue(try! manager.acquireReadAccess(toDirectory: exactFileURL) == nil,
+                   "A file grant cannot authorize a directory volume")
+        assertTrue(try! manager.acquireReadAccess(toDirectory: outputDirectory) == nil,
+                   "A readWrite directory grant is not reused as a read-only CD source grant")
+        let cdGrant = try! manager.remember(mountedCD, kind: .directory, accessMode: .readOnly)
+        let cdSourceLease = try! manager.acquireReadAccess(toDirectory: mountedCD)
+        assertEqual(cdSourceLease?.url, mountedCD.standardizedFileURL,
+                    "An exact read-only directory grant authorizes its mounted CD volume")
+        assertEqual(cdSourceLease?.accessMode, .readOnly,
+                    "The CD source lease preserves read-only access")
+        cdSourceLease?.close()
+        assertTrue(manager.grants.contains { $0.id == cdGrant.id },
+                   "The exact CD volume grant remains persistent after its lease closes")
     }
 }

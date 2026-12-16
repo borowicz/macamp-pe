@@ -213,6 +213,7 @@ enum LibraryActions {
             coordinator.mainView?.marquee.showTemporaryMessage("CD Ripping: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
             return
         }
+        let ripSourceLease = sourceLease
         AudioCD.ripping.insert(volume)
         progress.status[volume] = "Extracting..."
         // The drive can't play and rip at once: stop playback from this disc
@@ -221,7 +222,7 @@ enum LibraryActions {
         }
         Task { @MainActor in
             defer {
-                sourceLease?.close()
+                ripSourceLease?.close()
                 outputLease.close()
                 AudioCD.ripping.remove(volume)
                 progress.objectWillChange.send()

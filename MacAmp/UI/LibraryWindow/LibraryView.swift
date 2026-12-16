@@ -383,7 +383,7 @@ struct CDPage: View {
                 GenexButton("Enqueue selected") { play(picked, enqueue: true) }.disabled(picked.isEmpty || ripping)
                 GenexButton("Extract") {
                     guard let cd else { return }
-                    LibraryActions.rip(cd, tracks: (picked.isEmpty ? tracks : picked).map(\\.trackNumber))
+                    LibraryActions.rip(cd, tracks: (picked.isEmpty ? tracks : picked).map(\.trackNumber))
                 }.disabled(cd == nil || ripping)
                 GenexButton("Eject CD") { try? NSWorkspace.shared.unmountAndEjectDevice(at: disc) }.disabled(ripping)
                 Text(progress.status[volume] ?? status).font(.system(size: 10)).foregroundColor(theme.windowText).lineLimit(1)
