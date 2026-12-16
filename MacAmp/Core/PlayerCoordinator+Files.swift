@@ -315,20 +315,26 @@ extension PlayerCoordinator {
 
         let entries = await PlaylistIO.loadEntries(from: sourceLease.url)
         let localEntries = entries.filter { $0.url.isFileURL }
-        var grantLeases: [UUID: ScopedAccessLease] = [:]
-        var failedGrantIDs = Set<UUID>()
+        var scopeLeases: [String: ScopedAccessLease] = [:]
+        var authorizedEntryIDs = Set<UUID>()
 
-        // Reuse existing grants first. A stale/denied grant is treated as needing a fresh user selection.
-        for entry in localEntries {
-            let fileURL = entry.url.withoutPlaybackRange
-            guard let grantID = manager.grantID(authorizingReadAccessTo: fileURL) else { continue }
-            guard grantLeases[grantID] == nil, !failedGrantIDs.contains(grantID) else { continue }
+        // Acquire the most specific working scope. ResourceAccessManager falls back to a broader
+        // explicit parent grant only when a narrower bookmark can no longer start its scope.
+        func acquireScope(for entry: TrackItem) {
             do {
-                grantLeases[grantID] = try manager.acquire(grantID)
+                guard let lease = try manager.acquireReadAccess(for: entry.url.withoutPlaybackRange) else { return }
+                let key = lease.url.standardizedFileURL.path
+                if scopeLeases[key] == nil {
+                    scopeLeases[key] = lease
+                } else {
+                    lease.close()
+                }
+                authorizedEntryIDs.insert(entry.id)
             } catch {
-                failedGrantIDs.insert(grantID)
+                // A failed or revoked scope is handled by the explicit re-selection panel below.
             }
         }
+        localEntries.forEach(acquireScope)
 
         func isCovered(by selectedURL: URL, targetURL: URL) -> Bool {
             guard selectedURL.isFileURL, targetURL.isFileURL else { return false }
@@ -343,10 +349,7 @@ extension PlayerCoordinator {
             return targetPath == selectedPath
         }
 
-        let needingSelection = localEntries.filter { entry in
-            guard let id = manager.grantID(authorizingReadAccessTo: entry.url.withoutPlaybackRange) else { return true }
-            return grantLeases[id] == nil
-        }
+        let needingSelection = localEntries.filter { !authorizedEntryIDs.contains($0.id) }
         if !needingSelection.isEmpty {
             let panel = NSOpenPanel()
             panel.canChooseFiles = true
@@ -371,8 +374,9 @@ extension PlayerCoordinator {
                 }
             }
         }
+        // Re-attempt only entries that lacked a working grant. Newly selected resources are now persisted.
+        needingSelection.forEach(acquireScope)
 
-        // Acquire every bookmark-backed scope once and hold it while tags/duration are read.
         var authorizedEntries: [TrackItem] = []
         var skippedLocalCount = 0
         for entry in entries {
@@ -381,24 +385,14 @@ extension PlayerCoordinator {
                 continue
             }
             let fileURL = entry.url.withoutPlaybackRange
-            guard let grantID = manager.grantID(authorizingReadAccessTo: fileURL) else {
-                skippedLocalCount += 1
-                continue
-            }
-            if grantLeases[grantID] == nil, !failedGrantIDs.contains(grantID) {
-                do {
-                    grantLeases[grantID] = try manager.acquire(grantID)
-                } catch {
-                    failedGrantIDs.insert(grantID)
-                }
-            }
-            guard grantLeases[grantID] != nil, FileManager.default.fileExists(atPath: fileURL.path) else {
+            guard authorizedEntryIDs.contains(entry.id),
+                  FileManager.default.fileExists(atPath: fileURL.path) else {
                 skippedLocalCount += 1
                 continue
             }
             authorizedEntries.append(entry)
         }
-        defer { grantLeases.values.forEach { $0.close() } }
+        defer { scopeLeases.values.forEach { $0.close() } }
         return (await TrackItem.resolveAll(authorizedEntries), skippedLocalCount)
     }
 
@@ -583,6 +577,8 @@ extension PlayerCoordinator {
         let covered = Set(sheets.flatMap(\.references))
         var entries: [TrackItem] = []
         for item in items where !Task.isCancelled {
+            // Do not follow a directory symlink or read a file symlink that resolves outside a selected root.
+            guard isWithinExplicitDirectoryGrant(item, authorizedDirectories: authorizedDirectories) else { continue }
             if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 guard recursive else { continue }
                 if !entries.isEmpty { found(entries) }
