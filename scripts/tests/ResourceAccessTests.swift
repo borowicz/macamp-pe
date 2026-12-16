@@ -225,5 +225,51 @@ func resourceAccessTests() {
                     "A failed exact-file bookmark falls back to a valid explicit parent-directory grant")
         fallbackLease?.close()
         assertTrue(fallbackLease != nil, "The broader valid scope remains active after the exact grant fails")
+
+        let writeRoot = FileManager.default.temporaryDirectory.appendingPathComponent("MacAmp-Tag-Write-\\(UUID().uuidString)", isDirectory: true)
+        let outsideRoot = FileManager.default.temporaryDirectory.appendingPathComponent("MacAmp-Tag-Outside-\\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: writeRoot)
+            try? FileManager.default.removeItem(at: outsideRoot)
+        }
+        try! FileManager.default.createDirectory(at: writeRoot, withIntermediateDirectories: true)
+        try! FileManager.default.createDirectory(at: outsideRoot, withIntermediateDirectories: true)
+        let albumFolder = writeRoot.appendingPathComponent("Album", isDirectory: true)
+        try! FileManager.default.createDirectory(at: albumFolder, withIntermediateDirectories: true)
+        let targetFile = albumFolder.appendingPathComponent("track.mp3")
+        FileManager.default.createFile(atPath: targetFile.path, contents: Data([1, 2, 3]))
+        let readOnlyFile = try! manager.remember(targetFile, kind: .file, accessMode: .readOnly)
+        assertTrue(try! manager.acquireWriteAccess(toFile: targetFile) == nil,
+                   "A read-only exact file grant cannot authorize tag writing")
+        let writeFile = try! manager.remember(targetFile, kind: .file, accessMode: .readWrite)
+        let exactFileWriteLease = try! manager.acquireWriteAccess(toFile: targetFile)
+        assertEqual(exactFileWriteLease?.url, targetFile.standardizedFileURL,
+                    "An exact readWrite file grant authorizes metadata writing")
+        exactFileWriteLease?.close()
+        assertEqual(readOnlyFile.accessMode, .readOnly, "Creating a write grant never changes the existing read-only grant")
+
+        let outsideFile = outsideRoot.appendingPathComponent("outside.mp3")
+        FileManager.default.createFile(atPath: outsideFile.path, contents: Data([4, 5, 6]))
+        let escapedLink = albumFolder.appendingPathComponent("escaped.mp3")
+        try! FileManager.default.createSymbolicLink(at: escapedLink, withDestinationURL: outsideFile)
+        let writeDirectory = try! manager.remember(writeRoot, kind: .directory, accessMode: .readWrite)
+        let parentWriteLease = try! manager.acquireWriteAccess(toFile: targetFile)
+        assertEqual(parentWriteLease?.url, targetFile.standardizedFileURL,
+                    "The exact readWrite file grant is preferred over a parent directory grant")
+        parentWriteLease?.close()
+        do {
+            _ = try manager.acquireWriteAccess(toFile: escapedLink, grantID: writeDirectory.id)
+            assertTrue(false, "A symlink escaping a write-granted directory cannot be edited")
+        } catch ResourceAccessError.writeAccessRequired(_) {
+            assertTrue(true, "Resolved write targets must remain inside the granted directory")
+        } catch {
+            assertTrue(false, "Unexpected error: \\(error)")
+        }
+        let parentOnlyFile = albumFolder.appendingPathComponent("parent-only.mp3")
+        FileManager.default.createFile(atPath: parentOnlyFile.path, contents: Data([7]))
+        let parentOnlyLease = try! manager.acquireWriteAccess(toFile: parentOnlyFile)
+        assertEqual(parentOnlyLease?.url, writeRoot.standardizedFileURL,
+                    "A readWrite parent directory grant authorizes a nested file")
+        parentOnlyLease?.close()
     }
 }

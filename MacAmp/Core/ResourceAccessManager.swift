@@ -280,17 +280,95 @@ public final class ResourceAccessManager {
         }
 
         let lease = try acquire(grantID)
-        guard lease.accessMode == .readWrite, Self.contains(destination, in: lease.url) else {
+        guard lease.accessMode == .readWrite, Self.containsResolved(destination, in: lease.url) else {
             lease.close()
             throw ResourceAccessError.writeAccessRequired(destination.lastPathComponent)
         }
         return lease
     }
 
+    /// Acquires a write-capable file or directory grant for an existing local media file.
+    /// Exact file grants take precedence over parent directories; read-only grants never qualify.
+    public func acquireWriteAccess(toFile fileURL: URL) throws -> ScopedAccessLease? {
+        guard fileURL.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        let targetPath = fileURL.standardizedFileURL.path
+        let candidates = grantsByID.values.compactMap { grant -> (grant: ResourceGrant, specificity: Int)? in
+            guard grant.accessMode == .readWrite,
+                  let resolved = try? bookmarking.resolveBookmark(grant.bookmarkData),
+                  resolved.url.isFileURL else { return nil }
+            let rootPath = resolved.url.standardizedFileURL.path
+            switch grant.kind {
+            case .file:
+                return rootPath == targetPath ? (grant, Int.max) : nil
+            case .directory:
+                return Self.contains(fileURL, in: resolved.url) ? (grant, rootPath.count) : nil
+            }
+        }.sorted { $0.specificity > $1.specificity }
+
+        var lastError: Error?
+        for candidate in candidates {
+            do {
+                return try acquireWriteAccess(toFile: fileURL, grantID: candidate.grant.id)
+            } catch {
+                lastError = error
+            }
+        }
+        if let lastError { throw lastError }
+        return nil
+    }
+
+    /// Acquires one exact readWrite file grant or a readWrite directory grant containing the file.
+    public func acquireWriteAccess(toFile fileURL: URL, grantID: UUID) throws -> ScopedAccessLease {
+        guard fileURL.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        guard let grant = grantsByID[grantID] else { throw ResourceAccessError.grantNotFound(grantID) }
+        guard grant.accessMode == .readWrite else {
+            throw ResourceAccessError.writeAccessRequired(fileURL.lastPathComponent)
+        }
+
+        let resolved = try bookmarking.resolveBookmark(grant.bookmarkData)
+        guard resolved.url.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        let initiallyContains: Bool
+        switch grant.kind {
+        case .file:
+            initiallyContains = resolved.url.standardizedFileURL.path == fileURL.standardizedFileURL.path
+        case .directory:
+            initiallyContains = Self.contains(fileURL, in: resolved.url)
+        }
+        guard initiallyContains else {
+            throw ResourceAccessError.writeAccessRequired(fileURL.lastPathComponent)
+        }
+
+        let lease = try acquire(grantID)
+        let remainsInsideScope: Bool
+        switch grant.kind {
+        case .file:
+            remainsInsideScope = Self.sameResolvedResource(fileURL, lease.url)
+        case .directory:
+            remainsInsideScope = Self.containsResolved(fileURL, in: lease.url)
+        }
+        guard lease.accessMode == .readWrite, remainsInsideScope else {
+            lease.close()
+            throw ResourceAccessError.writeAccessRequired(fileURL.lastPathComponent)
+        }
+        return lease
+    }
+
     private static func contains(_ destination: URL, in directory: URL) -> Bool {
-        let root = directory.standardizedFileURL.path
-        let target = destination.standardizedFileURL.path
-        return target == root || target.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+        containsPath(destination.standardizedFileURL.path, in: directory.standardizedFileURL.path)
+    }
+
+    private static func containsResolved(_ destination: URL, in directory: URL) -> Bool {
+        containsPath(destination.standardizedFileURL.resolvingSymlinksInPath().path,
+                     in: directory.standardizedFileURL.resolvingSymlinksInPath().path)
+    }
+
+    private static func sameResolvedResource(_ first: URL, _ second: URL) -> Bool {
+        first.standardizedFileURL.resolvingSymlinksInPath().path
+            == second.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    private static func containsPath(_ target: String, in root: String) -> Bool {
+        target == root || target.hasPrefix(root.hasSuffix("/") ? root : root + "/")
     }
 
     public func acquire(_ id: UUID) throws -> ScopedAccessLease {
