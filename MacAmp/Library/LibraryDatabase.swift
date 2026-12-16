@@ -5,7 +5,7 @@ import SQLite3
 /// Uses macOS's built-in libsqlite3 in WAL mode with PRAGMA user_version migrations and automatic pre-migration backups.
 /// AppState (session.json) and active player playlists stay in JSON / M3U / PLS.
 public final class LibraryDatabase: @unchecked Sendable {
-    public static let currentSchemaVersion: Int32 = 1
+    public static let currentSchemaVersion: Int32 = 2
     private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     /// How long a write waits for another connection's lock before it fails
     static let busyTimeoutMs = 3000
@@ -20,6 +20,8 @@ public final class LibraryDatabase: @unchecked Sendable {
 
     public let url: URL
     public private(set) var isReadOnly = false
+    /// True when an upgrade could not be safely completed; the on-disk database remains unchanged.
+    public private(set) var migrationBlocked = false
     public private(set) var schemaVersion: Int32 = 0
 
     private let lock = NSLock()
@@ -30,6 +32,7 @@ public final class LibraryDatabase: @unchecked Sendable {
     public struct LibrarySnapshot {
         public var items: [MediaLibraryItem]
         public var folders: [URL]
+        public var folderGrantIDs: [String: UUID]
         public var views: [LibraryView]
         public var playlists: [LibraryPlaylist]
     }
@@ -66,10 +69,21 @@ public final class LibraryDatabase: @unchecked Sendable {
             return
         }
         if current < targetVersion {
-            if current > 0 { backupBeforeMigration(version: current) }
+            if current > 0, !backupBeforeMigration(version: current) {
+                // Never attempt an upgrade without a restorable copy of the user's database.
+                self.isReadOnly = true
+                self.migrationBlocked = true
+                self.schemaVersion = current
+                return
+            }
             migrate(from: current, migrations: migrations)
         }
         self.schemaVersion = readUserVersion()
+        if self.schemaVersion < targetVersion {
+            // A failed SQL statement is rolled back by migrate(); preserve the previous schema read-only.
+            self.isReadOnly = true
+            self.migrationBlocked = true
+        }
 
         // First launch on 0.15: one-time import from legacy library.json (file is kept untouched for safe downgrade)
         if !existedBefore, let legacyJSONURL, FileManager.default.fileExists(atPath: legacyJSONURL.path) {
@@ -167,7 +181,8 @@ public final class LibraryDatabase: @unchecked Sendable {
             added_at REAL NOT NULL,
             PRIMARY KEY (provider_id, station_id)
         );
-        """)
+        """),
+        (2, "ALTER TABLE library_folders ADD COLUMN grant_id TEXT;")
     ]
 
     private func readUserVersion() -> Int32 {
@@ -178,15 +193,32 @@ public final class LibraryDatabase: @unchecked Sendable {
         return sqlite3_column_int(stmt, 0)
     }
 
-    private func backupBeforeMigration(version: Int32) {
-        // Flush WAL before copying so the backup is self-contained
-        exec("PRAGMA wal_checkpoint(TRUNCATE);")
+    @discardableResult
+    private func backupBeforeMigration(version: Int32) -> Bool {
+        // Flush WAL before copying so the backup is self-contained.
+        guard sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil) == SQLITE_OK else {
+            return false
+        }
         let fm = FileManager.default
-        let backup = url.deletingPathExtension().appendingPathExtension("sqlite.v\(version).bak")
-        try? fm.removeItem(at: backup)
-        try? fm.copyItem(at: url, to: backup)
-        // Keep only the most recent migration backups
         let dir = url.deletingLastPathComponent()
+        let backup = url.deletingPathExtension().appendingPathExtension("sqlite.v\(version).bak")
+        let staging = dir.appendingPathComponent(".\(backup.lastPathComponent).tmp.\(UUID().uuidString)")
+
+        do {
+            try fm.copyItem(at: url, to: staging)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+            if fm.fileExists(atPath: backup.path) {
+                // Keep the previous backup if installing the new staged copy fails.
+                let previous = dir.appendingPathComponent("\(backup.deletingPathExtension().lastPathComponent).previous.\(UUID().uuidString).bak")
+                try fm.moveItem(at: backup, to: previous)
+            }
+            try fm.moveItem(at: staging, to: backup)
+        } catch {
+            try? fm.removeItem(at: staging)
+            return false
+        }
+
+        // Keep only the most recent migration backups after the new copy is safely in place.
         let prefix = url.deletingPathExtension().lastPathComponent + ".sqlite.v"
         let backups = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "bak" }
@@ -196,6 +228,7 @@ public final class LibraryDatabase: @unchecked Sendable {
                 return d0 > d1
             }
         for old in backups.dropFirst(Self.keptMigrationBackups) { try? fm.removeItem(at: old) }
+        return true
     }
 
     private func migrate(from current: Int32, migrations: [(Int32, String)]) {
@@ -244,9 +277,17 @@ public final class LibraryDatabase: @unchecked Sendable {
         }
 
         var folders: [URL] = []
-        withStatement("SELECT path FROM library_folders ORDER BY path;") { stmt in
+        var folderGrantIDs: [String: UUID] = [:]
+        let folderQuery = schemaVersion >= 2
+            ? "SELECT path, grant_id FROM library_folders ORDER BY path;"
+            : "SELECT path FROM library_folders ORDER BY path;"
+        withStatement(folderQuery) { stmt in
             while sqlite3_step(stmt) == SQLITE_ROW {
-                folders.append(URL(fileURLWithPath: Self.text(stmt, 0)))
+                let path = Self.text(stmt, 0)
+                folders.append(URL(fileURLWithPath: path))
+                if schemaVersion >= 2, let id = UUID(uuidString: Self.text(stmt, 1)) {
+                    folderGrantIDs[path] = id
+                }
             }
         }
 
@@ -275,12 +316,13 @@ public final class LibraryDatabase: @unchecked Sendable {
                 playlists.append(LibraryPlaylist(id: UUID(uuidString: rawID) ?? UUID(), name: Self.text(stmt, 1), tracks: tracksByPlaylist[rawID] ?? []))
             }
         }
-        return LibrarySnapshot(items: items, folders: folders, views: views, playlists: playlists)
+        return LibrarySnapshot(items: items, folders: folders, folderGrantIDs: folderGrantIDs, views: views, playlists: playlists)
     }
 
     /// Replaces the whole library in one transaction: any failed row rolls everything back, so a save never loses data.
     @discardableResult
-    public func saveLibrary(items: [MediaLibraryItem], folders: [URL], views: [LibraryView], playlists: [LibraryPlaylist]) -> Bool {
+    public func saveLibrary(items: [MediaLibraryItem], folders: [URL], folderGrantIDs: [String: UUID] = [:],
+                            views: [LibraryView], playlists: [LibraryPlaylist]) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return transaction {
             exec("DELETE FROM library_items;")
@@ -303,10 +345,13 @@ public final class LibraryDatabase: @unchecked Sendable {
             }
 
             exec("DELETE FROM library_folders;")
-            withStatement("INSERT OR IGNORE INTO library_folders (path) VALUES (?);") { stmt in
+            withStatement("INSERT OR REPLACE INTO library_folders (path, grant_id) VALUES (?,?);") { stmt in
                 for folder in folders {
+                    let path = folder.standardizedFileURL.path
                     sqlite3_reset(stmt)
-                    Self.bind(stmt, 1, folder.standardizedFileURL.path)
+                    Self.bind(stmt, 1, path)
+                    if let id = folderGrantIDs[path] { Self.bind(stmt, 2, id.uuidString) }
+                    else { sqlite3_bind_null(stmt, 2) }
                     step(stmt)
                 }
             }

@@ -23,6 +23,14 @@ public struct AudioCD: Sendable {
     public var year = ""
     public var tracks: [Track]
 
+    /// Checks the two filesystem operations needed to inspect a mounted CD when the app is unsandboxed.
+    /// A file-only grant to `.TOC.plist` is insufficient because AudioCD also enumerates the volume directory.
+    static func isReadableWithoutSecurityScope(volume: URL) -> Bool {
+        let toc = volume.appendingPathComponent(".TOC.plist")
+        guard FileManager.default.isReadableFile(atPath: toc.path) else { return false }
+        return (try? FileManager.default.contentsOfDirectory(atPath: volume.path)) != nil
+    }
+
     /// Reads `.TOC.plist`; nil when the volume isn't an audio CD.
     public init?(volume: URL) {
         guard let data = try? Data(contentsOf: volume.appendingPathComponent(".TOC.plist")),

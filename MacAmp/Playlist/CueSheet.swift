@@ -45,7 +45,7 @@ public enum CueSheet {
     }
 
     /// Entries for a sheet; titles are "Performer - Title" like the rest of the playlist.
-    public static func parse(content: String, baseURL: URL) -> [TrackItem] {
+    public static func parse(content: String, baseURL: URL, authorizedDirectories: [URL]? = []) -> [TrackItem] {
         struct Track { var file: URL; var title = ""; var performer = ""; var start: TimeInterval? }
         var albumPerformer = ""
         var file: URL?
@@ -58,7 +58,7 @@ public enum CueSheet {
             switch command {
             case "FILE":
                 if let finished = current { tracks.append(finished); current = nil }
-                file = locate(unquote(rest.cueFileName), baseURL: baseURL)
+                file = locate(unquote(rest.cueFileName), baseURL: baseURL, authorizedDirectories: authorizedDirectories)
             case "TRACK":
                 if let finished = current { tracks.append(finished) }
                 // Only audio tracks (a data track on an enhanced CD has nothing to play)
@@ -89,24 +89,53 @@ public enum CueSheet {
     }
 
     /// Files a sheet points to (to skip them when the folder is added, so the album isn't listed twice).
-    public static func referencedFiles(content: String, baseURL: URL) -> [URL] {
+    public static func referencedFiles(content: String, baseURL: URL,
+                                       authorizedDirectories: [URL]? = []) -> [URL] {
         content.components(separatedBy: .newlines).compactMap { raw in
             let (command, rest) = split(raw.trimmingCharacters(in: .whitespaces))
-            return command == "FILE" ? locate(unquote(rest.cueFileName), baseURL: baseURL).standardizedFileURL : nil
+            return command == "FILE"
+                ? locate(unquote(rest.cueFileName), baseURL: baseURL,
+                         authorizedDirectories: authorizedDirectories).standardizedFileURL
+                : nil
         }
     }
 
-    /// The FILE line's file, or the same name with another audio extension: sheets made for a .wav rip
-    /// often sit next to the .flac it was converted to.
-    static func locate(_ name: String, baseURL: URL) -> URL {
-        let url = PlaylistIO.resolveEntry(name, baseURL: baseURL)
-        guard !FileManager.default.fileExists(atPath: url.path) else { return url }
+    /// The FILE line's file, or a same-folder alternative extension for a converted rip.
+    /// When roots are supplied, existence checks are restricted to those explicitly authorized scopes.
+    static func locate(_ name: String, baseURL: URL, authorizedDirectories: [URL]? = []) -> URL {
+        let url = PlaylistIO.resolveEntry(name, baseURL: baseURL, decodePercentEncoding: false)
+        let mayProbeOriginal: Bool
+        if let authorizedDirectories {
+            mayProbeOriginal = !authorizedDirectories.isEmpty
+                && isInsideAuthorizedRoot(url, roots: authorizedDirectories)
+        } else {
+            mayProbeOriginal = true
+        }
+        if mayProbeOriginal, FileManager.default.fileExists(atPath: url.path) { return url }
+
+        // Even when the declared extension points outside a selected file grant, a converted sibling
+        // may be used only when that sibling itself is inside an explicitly authorized root.
         let stem = url.deletingPathExtension()
         for ext in AppConstants.Audio.supportedExtensions.sorted() {
             let candidate = stem.appendingPathExtension(ext)
+            if let authorizedDirectories,
+               (authorizedDirectories.isEmpty || !isInsideAuthorizedRoot(candidate, roots: authorizedDirectories)) {
+                continue
+            }
             if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         }
         return url
+    }
+
+    private static func isInsideAuthorizedRoot(_ url: URL, roots: [URL]) -> Bool {
+        guard url.isFileURL else { return false }
+        let target = url.standardizedFileURL.resolvingSymlinksInPath().path
+        return roots.contains { root in
+            guard root.isFileURL else { return false }
+            let rootPath = root.standardizedFileURL.resolvingSymlinksInPath().path
+            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+            return target == rootPath || target.hasPrefix(prefix)
+        }
     }
 
     private static func split(_ line: String) -> (String, String) {

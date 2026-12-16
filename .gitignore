@@ -60,3 +60,5 @@ docs/
 scratch/
 __pycache__/
 *.pyc
+# Generated from SandboxSpike/project.yml
+/SandboxSpike/MacAmpSandboxSpike.xcodeproj/

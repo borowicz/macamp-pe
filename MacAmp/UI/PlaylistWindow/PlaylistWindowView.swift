@@ -107,7 +107,7 @@ public class PlaylistWindowView: WinampControlView {
     }
     
     /// Overridable for tests; defaults to PlayerCoordinator.handleFilesDroppedInPlaylist.
-    public var onFilesDropped: (([String], Int) -> Void)?
+    public var onFilesDropped: (([URL], Int) -> Void)?
     
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")

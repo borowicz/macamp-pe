@@ -350,9 +350,13 @@ public struct AppState: Codable {
 
     /// Options ▸ CD Ripping: where, how named, which encoder, tags, add to the library
     public var cdRipFolderStorage: String? = nil
+    public var cdRipFolderGrantID: UUID? = nil
     public var cdRipFolder: URL {
         get { cdRipFolderStorage.map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0] }
-        set { cdRipFolderStorage = newValue.path }
+        set {
+            if cdRipFolder.standardizedFileURL != newValue.standardizedFileURL { cdRipFolderGrantID = nil }
+            cdRipFolderStorage = newValue.path
+        }
     }
     public var cdRipTemplateStorage: String? = nil
     public var cdRipTemplate: String {
@@ -394,6 +398,7 @@ public struct AppState: Codable {
     /// Plug-ins ▸ Output: Disk Writer (out_disk) instead of the speakers, with its folder and format
     public var diskWriterEnabledStorage: Bool? = nil
     public var diskWriterFolderStorage: String? = nil
+    public var diskWriterFolderGrantID: UUID? = nil
     public var diskWriterFormatStorage: DiskWriterFormat? = nil
     public var diskWriterEnabled: Bool {
         get { diskWriterEnabledStorage ?? false }
@@ -401,7 +406,10 @@ public struct AppState: Codable {
     }
     public var diskWriterFolder: URL {
         get { diskWriterFolderStorage.map { URL(fileURLWithPath: $0) } ?? DiskWriter.defaultFolder }
-        set { diskWriterFolderStorage = newValue.path }
+        set {
+            if diskWriterFolder.standardizedFileURL != newValue.standardizedFileURL { diskWriterFolderGrantID = nil }
+            diskWriterFolderStorage = newValue.path
+        }
     }
     public var diskWriterFormat: DiskWriterFormat {
         get { diskWriterFormatStorage ?? .wav }

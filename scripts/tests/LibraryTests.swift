@@ -9,6 +9,29 @@ import SwiftUI
 import CGoom
 @testable import MacAmp
 
+private final class FakeLibraryGrantStore: ResourceGrantStore {
+    var grants: [ResourceGrant] = []
+    func load() throws -> [ResourceGrant] { grants }
+    func save(_ grants: [ResourceGrant]) throws { self.grants = grants }
+}
+
+private final class FakeLibraryBookmarking: ResourceBookmarking {
+    private var urls: [Data: URL] = [:]
+    private var sequence = 0
+    func makeBookmark(for url: URL, accessMode: ResourceAccessMode) throws -> Data {
+        sequence += 1
+        let data = Data("library-bookmark-\(sequence)".utf8)
+        urls[data] = url
+        return data
+    }
+    func resolveBookmark(_ data: Data) throws -> (url: URL, isStale: Bool) {
+        guard let url = urls[data] else { throw CocoaError(.fileNoSuchFile) }
+        return (url, false)
+    }
+    func startAccessing(_ url: URL) -> Bool { true }
+    func stopAccessing(_ url: URL) {}
+}
+
 func libraryTests() {
     testGroup("Media Library: Skinned Lists (gen_ml)") {
         typealias Item = SkinnedListController.Item
@@ -119,21 +142,84 @@ func libraryTests() {
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("sub"), withIntermediateDirectories: true)
         let src = try makeTestWAV(named: "lib-src.wav", seconds: 1.0)
         for name in ["a.wav", "sub/b.wav", "notes.txt"] { try FileManager.default.copyItem(at: src, to: dir.appendingPathComponent(name)) }
+        let outside = dir.deletingLastPathComponent().appendingPathComponent("library-outside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let outsideAudio = outside.appendingPathComponent("outside.wav")
+        try FileManager.default.copyItem(at: src, to: outsideAudio)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("escaped.wav"), withDestinationURL: outsideAudio)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("escaped-folder"), withDestinationURL: outside)
         let storeDir = dir.deletingLastPathComponent().appendingPathComponent("library-db-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: storeDir) }
         let store = storeDir.appendingPathComponent("library.sqlite")
+        let manager = try ResourceAccessManager(store: FakeLibraryGrantStore(), bookmarking: FakeLibraryBookmarking())
         let library = MediaLibrary(database: LibraryDatabase(url: store))
-        awaitValue { await library.addDirectory(dir) }
+        let panelLease = try manager.adoptOpenPanelURL(dir)
+        let added = awaitValue { () -> Bool in
+            do { try await library.addDirectory(dir, using: manager); return true }
+            catch { return false }
+        }
+        panelLease.close()
+        assertTrue(added, "Selected folder is bookmarked and scanned")
+        let folderGrantID = manager.grantID(for: dir, kind: .directory)
+        assertEqual(library.folderGrantIDs[dir.standardizedFileURL.path], folderGrantID,
+                    "Library folder stores the exact persistent grant ID")
+        assertEqual(library.foldersRequiringAccess.count, 0, "New folder has an active grant")
         assertEqual(library.items.map { $0.url.lastPathComponent }.sorted(), ["a.wav", "b.wav"], "Scan finds audio files in subfolders, skips others")
+        assertEqual(MediaLibrary.audioFiles(in: dir).map(\.lastPathComponent).sorted(), ["a.wav", "b.wav"],
+                    "Library scans skip file and directory symlinks that point outside the selected folder")
+        let linkedRoot = dir.deletingLastPathComponent().appendingPathComponent("library-root-link-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: linkedRoot) }
+        try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: dir)
+        assertTrue(!MediaLibrary.isSafeDirectoryRoot(linkedRoot),
+                   "A symbolic link is never accepted as a library root")
+        assertTrue(MediaLibrary.audioFiles(in: linkedRoot).isEmpty,
+                   "A selected root symlink is not recursively scanned")
+        let linkedRootLease = try manager.adoptOpenPanelURL(linkedRoot)
+        let linkedRootAdded = awaitValue { () -> Bool in
+            do { try await library.addDirectory(linkedRoot, using: manager); return true }
+            catch { return false }
+        }
+        linkedRootLease.close()
+        assertTrue(!linkedRootAdded, "A symlink cannot be persisted as a Media Library root")
         assertTrue(library.items.allSatisfy { abs($0.length - 1) < 0.1 }, "Lengths read")
         assertEqual(library.views.map(\.name), ["Audio", "Video"], "Default views: Local Media ▸ Audio / Video")
         library.createPlaylist(named: "Mix", tracks: [library.items[0].track])
         try FileManager.default.removeItem(at: dir.appendingPathComponent("a.wav"))
-        assertEqual(library.compact(), 1, "Compact removes the missing file")
+        assertEqual(library.compact(using: manager), 1, "Compact checks files only beneath granted folders")
         let reloaded = MediaLibrary(database: LibraryDatabase(url: store))
         assertEqual(reloaded.items.map { $0.url.lastPathComponent }, ["b.wav"], "Library saved and reloaded")
         assertEqual(reloaded.playlists.map(\.name), ["Mix"], "Playlists saved")
         assertEqual(reloaded.folders.map(\.lastPathComponent), ["library"], "Folders remembered for rescans")
+        assertEqual(reloaded.folderGrantIDs[dir.standardizedFileURL.path], folderGrantID,
+                    "Folder grant ID survives SQLite reload")
+        awaitValue { await reloaded.rescan(using: manager) }
+        assertEqual(reloaded.items.map { $0.url.lastPathComponent }, ["b.wav"], "Rescan reacquires its bookmark after reload")
+
+        // A legacy database can still have a folder path but no grant ID. Re-selecting that exact
+        // folder uses addDirectory's existing upsert path to persist a grant and rescan without losing items.
+        let legacyStoreDir = dir.deletingLastPathComponent().appendingPathComponent("legacy-library-db-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: legacyStoreDir) }
+        let legacyDatabase = LibraryDatabase(url: legacyStoreDir.appendingPathComponent("library.sqlite"))
+        assertTrue(legacyDatabase.saveLibrary(items: reloaded.items, folders: [dir], folderGrantIDs: [:],
+                                              views: reloaded.views, playlists: reloaded.playlists),
+                   "Legacy path-only folder row is written without a grant relationship")
+        let legacyLibrary = MediaLibrary(database: legacyDatabase)
+        assertEqual(legacyLibrary.foldersRequiringAccess.map(\.standardizedFileURL.path), [dir.standardizedFileURL.path],
+                    "A path-only legacy folder is shown as requiring access")
+        let repairPanelLease = try manager.adoptOpenPanelURL(dir)
+        let repaired = awaitValue { () -> Bool in
+            do { try await legacyLibrary.addDirectory(dir, using: manager); return true }
+            catch { return false }
+        }
+        repairPanelLease.close()
+        assertTrue(repaired, "Selecting the original folder restores its persistent grant and rescans it")
+        assertTrue(legacyLibrary.folderGrantIDs[dir.standardizedFileURL.path] != nil,
+                   "The restored folder has a saved grant ID")
+        assertTrue(legacyLibrary.foldersRequiringAccess.isEmpty,
+                   "The repaired legacy folder no longer requires access")
+        assertEqual(legacyLibrary.items.map(\.url.lastPathComponent), ["b.wav"],
+                    "Repair preserves the existing library rows and rescans the original folder")
     }
 
     testGroup("Bounded network responses") {
@@ -744,17 +830,49 @@ func libraryTests() {
         let snap = db.loadLibrary()
         assertEqual(snap.items.map(\.title), ["Track"], "Legacy library items imported into SQLite")
         assertEqual(snap.folders.map(\.path), ["/Music"], "Legacy folders imported")
+        let legacyLibrary = MediaLibrary(database: db)
+        assertEqual(legacyLibrary.foldersRequiringAccess.map(\.path), ["/Music"],
+                    "Legacy path-only folders remain visible for explicit reauthorization")
         assertEqual(snap.playlists.map(\.name), ["Favs"], "Legacy playlists imported")
         assertEqual(snap.playlists.first?.tracks.first?.title, "Track", "Legacy playlist tracks imported")
 
-        // 2. Schema upgrade v1 -> v2 creates .v1.bak backup, and opening v2 with v1-only migrations is read-only
-        let v2Migrations = LibraryDatabase.defaultMigrations + [(2, "ALTER TABLE library_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")]
-        let upgraded = LibraryDatabase(url: dbURL, migrations: v2Migrations)
-        assertEqual(upgraded.schemaVersion, 2, "Migrated to v2")
-        let backup = dir.appendingPathComponent("library.sqlite.v1.bak")
-        assertTrue(FileManager.default.fileExists(atPath: backup.path), "Pre-migration v1 backup created")
+        // 2. Schema upgrade v2 -> v3 creates a pre-migration backup; v2-only builds open newer databases read-only
+        let v3Migrations = LibraryDatabase.defaultMigrations + [(3, "ALTER TABLE library_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")]
+        let upgraded = LibraryDatabase(url: dbURL, migrations: v3Migrations)
+        assertEqual(upgraded.schemaVersion, 3, "Migrated to v3 after the grant-ID schema")
+        let backup = dir.appendingPathComponent("library.sqlite.v2.bak")
+        assertTrue(FileManager.default.fileExists(atPath: backup.path), "Pre-migration v2 backup created")
         let olderReader = LibraryDatabase(url: dbURL, migrations: LibraryDatabase.defaultMigrations)
-        assertTrue(olderReader.isReadOnly && olderReader.schemaVersion == 2, "Older build refuses destructive changes on newer DB")
+        assertTrue(olderReader.isReadOnly && olderReader.schemaVersion == 3, "Older build refuses destructive changes on newer DB")
+
+        // 3. A failed migration keeps the prior schema read-only and preserves its pre-upgrade backup.
+        let failedDBURL = dir.appendingPathComponent("failed-migration.sqlite")
+        let versionOne = LibraryDatabase(url: failedDBURL, migrations: [LibraryDatabase.defaultMigrations[0]])
+        assertEqual(versionOne.schemaVersion, 1, "Test database is at schema v1 before upgrade")
+        var rawDatabase: OpaquePointer?
+        assertEqual(sqlite3_open(failedDBURL.path, &rawDatabase), SQLITE_OK,
+                    "Can open the v1 database to seed a legacy path-only folder row")
+        if let rawDatabase {
+            assertEqual(sqlite3_exec(rawDatabase,
+                                     "INSERT INTO library_folders(path) VALUES('/Legacy/Music');",
+                                     nil, nil, nil),
+                        SQLITE_OK, "Seed a v1 legacy folder row")
+            sqlite3_close(rawDatabase)
+        }
+        let blocked = LibraryDatabase(url: failedDBURL, migrations: [(2, "ALTER TABLE missing_table ADD COLUMN grant_id TEXT;")])
+        assertEqual(blocked.schemaVersion, 1, "A failed migration leaves PRAGMA user_version unchanged")
+        assertTrue(blocked.isReadOnly && blocked.migrationBlocked,
+                   "A failed migration blocks writes rather than running against an incompatible schema")
+        assertTrue(FileManager.default.fileExists(atPath: failedDBURL.deletingPathExtension()
+            .appendingPathExtension("sqlite.v1.bak").path),
+                   "The database backup is present before the failed migration")
+        assertTrue(!blocked.saveLibrary(items: [], folders: [], views: [], playlists: []),
+                   "A database with a blocked migration rejects writes")
+        let v1Snapshot = blocked.loadLibrary()
+        assertEqual(v1Snapshot.folders.map(\.path), ["/Legacy/Music"],
+                    "A v1 database keeps legacy folder paths readable after a blocked upgrade")
+        assertTrue(v1Snapshot.folderGrantIDs.isEmpty,
+                   "A v1 database loads path-only folders without inventing grant IDs")
 
         // 3. Multi-source radio parsers: SomaFM, Icecast yp.xml, Custom M3U/PLS
         let somaJSON = #"{"channels":[{"id":"groovesalad","title":"Groove Salad","genre":"ambient|chill","listeners":"1234","playlists":[{"url":"https://somafm.com/groovesalad130.pls","format":"aac","quality":"highest"},{"url":"https://somafm.com/groovesalad.pls","format":"mp3","quality":"highest"}]}]}"#

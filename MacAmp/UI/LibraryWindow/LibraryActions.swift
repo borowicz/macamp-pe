@@ -69,15 +69,28 @@ enum LibraryActions {
         let menu = NSMenu()
         func add(_ title: String, _ action: @escaping () -> Void) { menu.addItem(Win32ClosureMenuItem(title: title, handler: action)) }
         add("Compact library (remove missing items)...") {
-            let removed = MediaLibrary.shared.compact()
-            coordinator.mainView?.marquee.showTemporaryMessage("Library: removed \(removed) missing item(s)")
+            do {
+                let manager = try coordinator.resourceAccessManager()
+                let removed = MediaLibrary.shared.compact(using: manager)
+                coordinator.mainView?.marquee.showTemporaryMessage("Library: removed \(removed) missing item(s)")
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+            }
         }
         menu.addItem(.separator())
         add("Add new view...", addView)
         add("Add new playlist...", createPlaylist)
         menu.addItem(.separator())
         add("Add directory to library...", addDirectory)
-        add("Rescan library folders") { Task { await MediaLibrary.shared.rescan() } }
+        add("Rescan library folders") {
+            Task { @MainActor in
+                do {
+                    await MediaLibrary.shared.rescan(using: try coordinator.resourceAccessManager())
+                } catch {
+                    coordinator.mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+                }
+            }
+        }
         add("Library preferences...") { PreferencesWindow.show(treeItem: .library) }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -90,7 +103,22 @@ enum LibraryActions {
         panel.message = "Add directory to library"
         guard panel.runModal() == .OK else { return }
         let folders = panel.urls
-        Task { for folder in folders { await MediaLibrary.shared.addDirectory(folder) } }
+        Task { @MainActor in
+            do {
+                let manager = try coordinator.resourceAccessManager()
+                for folder in folders {
+                    do {
+                        let panelLease = try manager.adoptOpenPanelURL(folder)
+                        defer { panelLease.close() }
+                        try await MediaLibrary.shared.addDirectory(folder, using: manager)
+                    } catch {
+                        coordinator.mainView?.marquee.showTemporaryMessage("Couldn't add folder: \(error.localizedDescription)")
+                    }
+                }
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Add view: a name and a query (see LibraryQuery), shown as a simple list.
@@ -119,8 +147,30 @@ enum LibraryActions {
         panel.allowedContentTypes = AppConstants.Audio.playlistExtensions.compactMap { .init(filenameExtension: $0) }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { @MainActor in
-            let tracks = await PlaylistIO.loadPlaylist(from: url)
-            MediaLibrary.shared.createPlaylist(named: url.deletingPathExtension().lastPathComponent, tracks: tracks)
+            do {
+                let manager = try coordinator.resourceAccessManager()
+                let panelLease = try manager.adoptOpenPanelURL(url)
+                defer { panelLease.close() }
+                try coordinator.rememberSelectedResources([url], using: manager)
+                let result = try await coordinator.loadAuthorizedPlaylistTracks(from: url, using: manager)
+                guard !result.tracks.isEmpty else {
+                    coordinator.mainView?.marquee.showTemporaryMessage(
+                        "Playlist import skipped: no authorized local tracks or remote streams.",
+                        duration: AppConstants.Marquee.noticeDuration)
+                    return
+                }
+                MediaLibrary.shared.createPlaylist(named: url.deletingPathExtension().lastPathComponent,
+                                                   tracks: result.tracks)
+                if result.skippedLocalCount > 0 {
+                    coordinator.mainView?.marquee.showTemporaryMessage(
+                        "Playlist imported; skipped \(result.skippedLocalCount) local track(s) without explicit access.",
+                        duration: AppConstants.Marquee.noticeDuration)
+                }
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage(
+                    "Couldn't import playlist: \(error.localizedDescription)",
+                    duration: AppConstants.Marquee.noticeDuration)
+            }
         }
     }
 
@@ -130,12 +180,37 @@ enum LibraryActions {
         MediaLibrary.shared.createPlaylist(named: "Playlist \(MediaLibrary.shared.playlists.count + 1)", tracks: tracks)
     }
 
+    /// Acquires only the exact CD-volume grant. Unsandboxed builds retain their normal filesystem flow.
+    private static func acquireCDSourceReadLease(for volume: URL, using manager: ResourceAccessManager) throws -> ScopedAccessLease? {
+        if let lease = try manager.acquireReadAccess(toDirectory: volume) { return lease }
+        let toc = volume.appendingPathComponent(".TOC.plist")
+        guard manager.grantID(authorizingReadAccessTo: toc) == nil,
+              AudioCD.isReadableWithoutSecurityScope(volume: volume) else {
+            throw ResourceAccessError.accessDenied(volume.lastPathComponent)
+        }
+        return nil
+    }
+
     /// Plays CD tracks at once; MusicBrainz names replace "Track N" in the playlist when they arrive.
     static func playCD(_ cd: AudioCD, tracks: [TrackItem], enqueue: Bool) {
+        let sourceLease: ScopedAccessLease?
+        if cd.album.isEmpty {
+            do {
+                sourceLease = try acquireCDSourceReadLease(for: cd.volume, using: coordinator.resourceAccessManager())
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage(error.localizedDescription, duration: AppConstants.Marquee.noticeDuration)
+                return
+            }
+        } else {
+            sourceLease = nil
+        }
+
         play(tracks, enqueue: enqueue)
         guard cd.album.isEmpty else { return }
+        let volume = sourceLease?.url ?? cd.volume
         Task { @MainActor in
-            guard let named = await AudioCD.named(volume: cd.volume) else { return }
+            defer { sourceLease?.close() }
+            guard let named = await AudioCD.named(volume: volume) else { return }
             for track in named.tracks { coordinator.playlist.updateTrack(url: track.url, artist: track.artist, title: track.title) }
             coordinator.plView?.needsDisplay = true
         }
@@ -147,6 +222,22 @@ enum LibraryActions {
         let volume = cd.volume.standardizedFileURL.path
         let progress = RipProgress.shared
         guard !AudioCD.ripping.contains(volume) else { return }
+        var sourceLease: ScopedAccessLease?
+        let outputLease: ScopedAccessLease
+        do {
+            let manager = try coordinator.resourceAccessManager()
+            sourceLease = try acquireCDSourceReadLease(for: cd.volume, using: manager)
+            guard let grantID = state.cdRipFolderGrantID else {
+                throw ResourceAccessError.writeAccessRequired(state.cdRipFolder.lastPathComponent)
+            }
+            outputLease = try manager.acquireWriteAccess(to: state.cdRipFolder, grantID: grantID)
+        } catch {
+            sourceLease?.close()
+            progress.status[volume] = "[Error] \(error.localizedDescription)"
+            coordinator.mainView?.marquee.showTemporaryMessage("CD Ripping: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
+            return
+        }
+        let ripSourceLease = sourceLease
         AudioCD.ripping.insert(volume)
         progress.status[volume] = "Extracting..."
         // The drive can't play and rip at once: stop playback from this disc
@@ -154,15 +245,21 @@ enum LibraryActions {
             coordinator.handleStop()
         }
         Task { @MainActor in
-            defer { AudioCD.ripping.remove(volume); progress.objectWillChange.send() }
+            defer {
+                ripSourceLease?.close()
+                outputLease.close()
+                AudioCD.ripping.remove(volume)
+                progress.objectWillChange.send()
+            }
             do {
-                let (files, failed) = try await cd.rip(tracks, to: state.cdRipFolder, template: state.cdRipTemplate, format: state.cdRipFormat, aacKbps: state.cdRipAACKbps,
+                let outputFolder = outputLease.url
+                let (files, failed) = try await cd.rip(tracks, to: outputFolder, template: state.cdRipTemplate, format: state.cdRipFormat, aacKbps: state.cdRipAACKbps,
                                                        writeTags: state.cdRipWriteTags) { i, n in progress.status[volume] = "Extracting track \(i) of \(n)..." }
                 if state.cdRipAddToLibrary, !files.isEmpty { MediaLibrary.shared.add(await MediaLibrary.readItems(files) { _ in }) }
                 var playlistError = ""
                 if files.count == cd.tracks.count { // 2.95: playlists only for an entire CD
                     do {
-                        try cd.writeRipPlaylists(files, to: state.cdRipFolder, template: state.cdRipPlaylistTemplate,
+                        try cd.writeRipPlaylists(files, to: outputLease.url, template: state.cdRipPlaylistTemplate,
                                                  m3u: state.cdRipM3U, extended: state.cdRipExtendedM3U, pls: state.cdRipPLS)
                     } catch {
                         playlistError = "; couldn't write the playlist: \(error.localizedDescription)"
@@ -173,7 +270,7 @@ enum LibraryActions {
                     }
                 }
                 let skipped = failed.isEmpty ? "" : "; couldn't read track(s) \(failed.map(String.init).joined(separator: ", "))"
-                progress.status[volume] = "Extracted \(files.count) track(s) to \(files.first?.deletingLastPathComponent().lastPathComponent ?? state.cdRipFolder.lastPathComponent)\(skipped)\(playlistError)"
+                progress.status[volume] = "Extracted \(files.count) track(s) to \(files.first?.deletingLastPathComponent().lastPathComponent ?? outputLease.url.lastPathComponent)\(skipped)\(playlistError)"
             } catch {
                 progress.status[volume] = "[Error] \(error.localizedDescription)"
             }

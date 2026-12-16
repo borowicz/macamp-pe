@@ -39,9 +39,9 @@ extension PlaylistWindowView {
         needsDisplay = true
         guard !urls.isEmpty else { return false }
         if let onFilesDropped {
-            onFilesDropped(urls.map(\.path), index)
+            onFilesDropped(urls, index)
         } else {
-            PlayerCoordinator.shared.handleFilesDroppedInPlaylist(urls.map(\.path), at: index)
+            PlayerCoordinator.shared.handleFilesDroppedInPlaylist(urls, at: index)
         }
         return true
     }

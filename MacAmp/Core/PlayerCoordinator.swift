@@ -13,6 +13,16 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
     public let skinManager = SkinManager.shared
     public let windowManager = WindowLayoutManager.shared
     public let persistence = PersistenceManager.shared
+
+    private var cachedResourceAccessManager: ResourceAccessManager?
+    var currentPlaybackGrantLease: ScopedAccessLease?
+
+    func resourceAccessManager() throws -> ResourceAccessManager {
+        if let cachedResourceAccessManager { return cachedResourceAccessManager }
+        let manager = try ResourceAccessManager()
+        cachedResourceAccessManager = manager
+        return manager
+    }
     
     // Windows & Views
     public var mainWindow: WinampWindow!
@@ -45,7 +55,7 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
     public internal(set) var stopAfterCurrent = false
     /// Finder opens that arrive before the windows exist (launch by double-clicking a file)
     var isStarted = false
-    var pendingFinderOpens: [(paths: [String], enqueue: Bool)] = []
+    var pendingFinderOpens: [(urls: [URL], enqueue: Bool, leases: [ScopedAccessLease])] = []
     var preMuteVolume: Double = 0.5
     /// Preferences ▸ Visualization ▸ Refresh rate
     var visualizerThrottle = VisualizerThrottle()
@@ -91,7 +101,15 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
         }
         if persistence.state.isBrowserVisible { browserController.show(); mainWindow.makeKeyAndOrderFront(nil) }
         if persistence.state.isStudioVisible { startVisualizerStudio(); mainWindow.makeKeyAndOrderFront(nil) }
-        if persistence.state.libraryRescanOnStart { Task { await MediaLibrary.shared.rescan() } }
+        if persistence.state.libraryRescanOnStart {
+            Task { @MainActor in
+                do {
+                    await MediaLibrary.shared.rescan(using: try resourceAccessManager())
+                } catch {
+                    mainView?.marquee.showTemporaryMessage("Library access unavailable: \(error.localizedDescription)")
+                }
+            }
+        }
         isStarted = true
         // First start: Winamp's installer launched it with demo.mp3, the llama intro, which then stayed in the playlist
         // as an ordinary entry. Copied out of the bundle, whose path changes when the app is moved or translocated.

@@ -48,6 +48,23 @@ extension PlayerCoordinator {
         return (track.artist, track.title)
     }
     
+    private func acquirePlaybackGrant(for url: URL) throws -> ScopedAccessLease? {
+        guard url.isFileURL else { return nil }
+        let lease = try resourceAccessManager().acquireReadAccess(for: url)
+        if let lease {
+            guard Self.isWithinExplicitDirectoryGrant(url.withoutPlaybackRange, authorizedDirectories: [lease.url]) else {
+                lease.close()
+                throw ResourceAccessError.accessDenied(url.lastPathComponent)
+            }
+            return lease
+        }
+        // Keep unsandboxed/container-owned files working, but do not silently bypass a revoked grant.
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
+            throw ResourceAccessError.accessDenied(url.lastPathComponent)
+        }
+        return nil
+    }
+
     public func loadAndPlay(track: TrackItem) {
         if AudioCD.isRipping(track.url) {
             mainView.marquee.showTemporaryMessage(AudioCD.busyMessage, duration: AppConstants.Marquee.noticeDuration)
@@ -57,6 +74,13 @@ extension PlayerCoordinator {
             startDiskWriter(from: track)
             return
         }
+        let nextGrantLease: ScopedAccessLease?
+        do {
+            nextGrantLease = try acquirePlaybackGrant(for: track.url)
+        } catch {
+            mainView.marquee.showTemporaryMessage(error.localizedDescription, duration: AppConstants.Marquee.noticeDuration)
+            return
+        }
         if !track.url.isFileURL {
             mainView.marquee.text = AppConstants.Marquee.connectingTitle(track.title)
             mainView.marquee.resetScroll()
@@ -64,9 +88,17 @@ extension PlayerCoordinator {
         }
         audioEngine.beginTrackTransition()
         Task {
-            defer { self.audioEngine.endTrackTransition() }
+            var installedGrantLease = false
+            defer {
+                if !installedGrantLease { nextGrantLease?.close() }
+                self.audioEngine.endTrackTransition()
+            }
             do {
                 let meta = try await audioEngine.load(url: track.url)
+                let oldGrantLease = self.currentPlaybackGrantLease
+                self.currentPlaybackGrantLease = nextGrantLease
+                installedGrantLease = true
+                oldGrantLease?.close()
                 self.videoTrackLoaded(track.url)
                 if let idx = self.playlist.tracks.firstIndex(where: { $0.id == track.id }) {
                     self.playlist.currentIndex = idx
@@ -133,9 +165,23 @@ extension PlayerCoordinator {
             return
         }
         
+        let nextGrantLease: ScopedAccessLease?
+        do {
+            nextGrantLease = try acquirePlaybackGrant(for: track.url)
+        } catch {
+            mainView.marquee.showTemporaryMessage(error.localizedDescription, duration: AppConstants.Marquee.noticeDuration)
+            return
+        }
+
         Task {
+            var installedGrantLease = false
+            defer { if !installedGrantLease { nextGrantLease?.close() } }
             do {
                 let meta = try await audioEngine.load(url: track.url)
+                let oldGrantLease = self.currentPlaybackGrantLease
+                self.currentPlaybackGrantLease = nextGrantLease
+                installedGrantLease = true
+                oldGrantLease?.close()
                 self.videoTrackLoaded(track.url)
                 await MainActor.run {
                     let (artist, title) = self.trackTags(meta, for: track)
@@ -278,6 +324,8 @@ extension PlayerCoordinator {
             loadAndPlay(track: next)
         } else {
             audioEngine.stop()
+            currentPlaybackGrantLease?.close()
+            currentPlaybackGrantLease = nil
             mainView.timeDisplay.status = .stopped
             mainView.needsDisplay = true
         }

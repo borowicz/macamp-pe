@@ -2,13 +2,14 @@ import Foundation
 
 public enum PlaylistIO {
     
-    /// Loads an M3U / PLS / XSPF playlist (local file or URL) and reads its tracks' tags.
+    /// Parses an M3U / PLS / XSPF / CUE playlist into entries without reading referenced local media.
+    /// Callers must acquire the appropriate ResourceAccessManager leases before resolving metadata.
     public static func loadPlaylist(from url: URL) async -> [TrackItem] {
-        await TrackItem.resolveAll(loadEntries(from: url))
+        await loadEntries(from: url, authorizedDirectories: [])
     }
     
     /// The playlist's entries as the file lists them, without reading the audio files.
-    public static func loadEntries(from url: URL) async -> [TrackItem] {
+    public static func loadEntries(from url: URL, authorizedDirectories: [URL]? = []) async -> [TrackItem] {
         let data: Data
         if url.isFileURL {
             guard let local = try? Data(contentsOf: url) else { return [] }
@@ -20,14 +21,17 @@ public enum PlaylistIO {
             guard let (remote, _) = try? await MacAmpNetwork.session.data(for: request) else { return [] }
             data = remote
         }
-        return parse(data: data, ext: url.pathExtension.lowercased(), baseURL: url.deletingLastPathComponent())
+        return parse(data: data, ext: url.pathExtension.lowercased(),
+                     baseURL: url.deletingLastPathComponent(), authorizedDirectories: authorizedDirectories)
     }
     
     /// Playlist entries with the titles / durations the file gives (no audio files read).
-    static func parse(data: Data, ext: String, baseURL: URL) -> [TrackItem] {
+    static func parse(data: Data, ext: String, baseURL: URL,
+                       authorizedDirectories: [URL]? = []) -> [TrackItem] {
         let content = TextEncoding.decode(data)
         if ext == "cue" {
-            return CueSheet.parse(content: content, baseURL: baseURL)
+            return CueSheet.parse(content: content, baseURL: baseURL,
+                                  authorizedDirectories: authorizedDirectories)
         }
         if ext == "xspf" || content.contains("<playlist") && content.contains("xspf.org") {
             return parseXSPF(data: data, baseURL: baseURL)
@@ -59,7 +63,7 @@ public enum PlaylistIO {
                     nextTitle = String(parts[1]).trimmingCharacters(in: .whitespaces)
                 }
             } else if !line.hasPrefix("#") {
-                let trackURL = resolveEntry(line, baseURL: baseURL)
+                let trackURL = resolveEntry(line, baseURL: baseURL, decodePercentEncoding: true)
                 
                 let title = nextTitle.isEmpty ? trackURL.deletingPathExtension().lastPathComponent : displayTitle(nextTitle, for: trackURL)
                 let item = TrackItem.entry(url: trackURL, title: title, duration: nextDuration)
@@ -84,7 +88,8 @@ public enum PlaylistIO {
     /// absolute and relative paths, `file://` URLs, Windows backslashes, and percent-encoded paths
     /// (e.g. `mp3/%D0%9A%D0%B8%D0%BD%D0%BE.mp3` from yt-dlp / foobar2000 / VLC exports).
     /// `fragment`: look for MacAmp's own fragment (once: the file part before it is resolved without, so many "#" don't recurse)
-    static func resolveEntry(_ rawEntry: String, baseURL: URL, fragment: Bool = true) -> URL {
+    static func resolveEntry(_ rawEntry: String, baseURL: URL, fragment: Bool = true,
+                            decodePercentEncoding: Bool? = nil) -> URL {
         let entry = rawEntry.trimmingCharacters(in: .whitespaces)
         if entry.lowercased().hasPrefix("file://"), let url = URL(string: entry) {
             return url
@@ -95,7 +100,8 @@ public enum PlaylistIO {
         // MacAmp's own "#t=start,end" (a CUE track) or "#track=N" (a song of an NSF) after the path; a "#" that is
         // part of a file name ("Song #1.mp3") stays in it: it isn't one of those
         if fragment, let hash = entry.lastIndex(of: "#") {
-            let file = resolveEntry(String(entry[..<hash]), baseURL: baseURL, fragment: false)
+            let file = resolveEntry(String(entry[..<hash]), baseURL: baseURL, fragment: false,
+                                    decodePercentEncoding: decodePercentEncoding)
             var components = URLComponents(url: file, resolvingAgainstBaseURL: false)
             components?.fragment = String(entry[entry.index(after: hash)...])
             if let part = components?.url, part.playbackRange != nil || part.song != nil { return part }
@@ -115,12 +121,16 @@ public enum PlaylistIO {
             return url.standardizedFileURL
         }
         let literal = fileURL(path)
+        if decodePercentEncoding == true, path.contains("%"), let decoded = path.removingPercentEncoding {
+            return fileURL(decoded)
+        }
+        if decodePercentEncoding == false { return literal }
+
+        // Compatibility mode for direct callers: prefer an existing literal filename, then try URI decoding.
         if !FileManager.default.fileExists(atPath: literal.path),
            path.contains("%"), let decoded = path.removingPercentEncoding {
             let candidate = fileURL(decoded)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return candidate
-            }
+            if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         }
         return literal
     }
@@ -159,7 +169,7 @@ public enum PlaylistIO {
         parser.delegate = collector
         parser.parse()
         return collector.entries.map { entry in
-            let url = resolveEntry(entry.location, baseURL: baseURL)
+            let url = resolveEntry(entry.location, baseURL: baseURL, decodePercentEncoding: true)
             let title = entry.title.isEmpty ? url.deletingPathExtension().lastPathComponent
                 : (entry.creator.isEmpty ? entry.title : "\(entry.creator) - \(entry.title)")
             return TrackItem.entry(url: url, title: title, duration: entry.durationMs / 1000)
@@ -195,7 +205,7 @@ public enum PlaylistIO {
         
         for idx in files.keys.sorted() {
             guard let path = files[idx] else { continue }
-            let trackURL = resolveEntry(path, baseURL: baseURL)
+            let trackURL = resolveEntry(path, baseURL: baseURL, decodePercentEncoding: true)
             let title = titles[idx] ?? trackURL.deletingPathExtension().lastPathComponent
             let dur = lengths[idx] ?? 0
             items.append(TrackItem.entry(url: trackURL, title: title, duration: dur))
@@ -214,6 +224,7 @@ public enum PlaylistIO {
             let prefix = folder.standardizedFileURL.path + "/"
             if path.hasPrefix(prefix) { path = String(path.dropFirst(prefix.count)) }
         }
+        path = path.replacingOccurrences(of: "%", with: "%25")
         let part = track.url.playbackRange != nil || track.url.song != nil
         return path + (part ? track.url.fragment.map { "#" + $0 } ?? "" : "")
     }

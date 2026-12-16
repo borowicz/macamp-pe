@@ -557,6 +557,8 @@ extension PlayerCoordinator {
         stopDiskWriter()
         PluginConversion.cancelAll()
         audioEngine.stop()
+        currentPlaybackGrantLease?.close()
+        currentPlaybackGrantLease = nil
         persistence.state.lastPlaybackState = .stopped
         persistence.state.lastPlayedTrackTime = 0.0
         persistence.saveSession()

@@ -63,10 +63,28 @@ public class TrackInfoWindowController: NSWindowController, NSWindowDelegate {
         let track = playlist.tracks[index]
         
         Task { @MainActor [weak self] in
-            let metadata = await AudioMetadataService.shared.readMetadata(from: track.url)
-            // Arrows pressed again while reading: only the latest track is shown
-            guard let self, self.currentTrackIndex == index else { return }
-            self.show(metadata, at: index, totalTracks: playlist.tracks.count, presentWhenReady: presentWhenReady)
+            do {
+                let readURL = track.url.withoutPlaybackRange
+                let manager = try PlayerCoordinator.shared.resourceAccessManager()
+                let lease = try manager.acquireReadAccess(for: readURL)
+                defer { lease?.close() }
+                if track.url.isFileURL {
+                    if let lease {
+                        guard PlayerCoordinator.isWithinExplicitDirectoryGrant(readURL, authorizedDirectories: [lease.url]) else {
+                            throw ResourceAccessError.accessDenied(track.url.lastPathComponent)
+                        }
+                    } else if !FileManager.default.isReadableFile(atPath: readURL.path) {
+                        throw ResourceAccessError.accessDenied(track.url.lastPathComponent)
+                    }
+                }
+                let metadata = await AudioMetadataService.shared.readMetadata(from: track.url)
+                // Arrows pressed again while reading: only the latest track is shown
+                guard let self, self.currentTrackIndex == index else { return }
+                self.show(metadata, at: index, totalTracks: playlist.tracks.count, presentWhenReady: presentWhenReady)
+            } catch {
+                PlayerCoordinator.shared.mainView?.marquee.showTemporaryMessage(
+                    "File Info: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
+            }
         }
     }
     
@@ -105,21 +123,37 @@ public class TrackInfoWindowController: NSWindowController, NSWindowDelegate {
         // A CUE track or a sub-song keeps its own name; the file's tags never named it
         guard url.playbackRange == nil, url.song == nil else { return }
         Task { @MainActor in
-            // Read back like a newly added file: tags cleared → the file name and no artist, not the old names
-            let fresh = await TrackItem.create(from: url)
-            let coordinator = PlayerCoordinator.shared
-            guard index < playlist.tracks.count, playlist.tracks[index].url == url else { return }
-            let old = playlist.tracks[index]
-            playlist.setTrack(at: index, TrackItem(id: old.id, url: url, title: fresh.title, artist: fresh.artist, duration: old.duration))
-            coordinator.plView?.needsDisplay = true
-            
-            // The playing track: the marquee and the engine's metadata too
-            if playlist.currentIndex == index {
-                let tickerText = (fresh.artist.isEmpty || fresh.artist == TrackItem.legacyUnknownArtist)
-                    ? fresh.title.uppercased()
-                    : "\(fresh.artist) - \(fresh.title)".uppercased()
-                coordinator.mainView?.marquee.text = tickerText
-                coordinator.audioEngine.updateCurrentMetadata(title: fresh.title, artist: fresh.artist)
+            do {
+                let manager = try PlayerCoordinator.shared.resourceAccessManager()
+                let lease = try manager.acquireReadAccess(for: url.withoutPlaybackRange)
+                defer { lease?.close() }
+                if let lease {
+                    guard PlayerCoordinator.isWithinExplicitDirectoryGrant(url.withoutPlaybackRange,
+                                                                            authorizedDirectories: [lease.url]) else {
+                        throw ResourceAccessError.accessDenied(url.lastPathComponent)
+                    }
+                } else if !FileManager.default.isReadableFile(atPath: url.path) {
+                    throw ResourceAccessError.accessDenied(url.lastPathComponent)
+                }
+                // Read back like a newly added file: tags cleared → file name and no artist, not stale values.
+                let fresh = await TrackItem.create(from: url)
+                let coordinator = PlayerCoordinator.shared
+                guard index < playlist.tracks.count, playlist.tracks[index].url == url else { return }
+                let old = playlist.tracks[index]
+                playlist.setTrack(at: index, TrackItem(id: old.id, url: url, title: fresh.title, artist: fresh.artist, duration: old.duration))
+                coordinator.plView?.needsDisplay = true
+
+                // The playing track: the marquee and the engine's metadata too
+                if playlist.currentIndex == index {
+                    let tickerText = (fresh.artist.isEmpty || fresh.artist == TrackItem.legacyUnknownArtist)
+                        ? fresh.title.uppercased()
+                        : "\(fresh.artist) - \(fresh.title)".uppercased()
+                    coordinator.mainView?.marquee.text = tickerText
+                    coordinator.audioEngine.updateCurrentMetadata(title: fresh.title, artist: fresh.artist)
+                }
+            } catch {
+                PlayerCoordinator.shared.mainView?.marquee.showTemporaryMessage(
+                    "File Info: \(error.localizedDescription)", duration: AppConstants.Marquee.noticeDuration)
             }
         }
     }

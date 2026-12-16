@@ -47,9 +47,25 @@ public class TrackInfoViewModel: ObservableObject {
         isErrorMessage = false
     }
     
+    @MainActor
     public func save() -> Bool {
+        let targetURL = metadata.url.withoutPlaybackRange
+        guard targetURL.pathExtension.lowercased() == "mp3" else {
+            statusMessage = "In-place tag editing for this format is not supported yet. Only MP3 ID3 tags are writable."
+            isErrorMessage = true
+            return false
+        }
+
         do {
-            try AudioMetadataService.shared.writeMetadata(metadata, to: metadata.url)
+            let manager = try PlayerCoordinator.shared.resourceAccessManager()
+            let lease = try acquireTagWriteLease(for: targetURL, using: manager)
+            defer { lease?.close() }
+            guard let lease else {
+                statusMessage = "Write access was not granted."
+                isErrorMessage = true
+                return false
+            }
+            try AudioMetadataService.shared.writeMetadata(metadata, to: targetURL, using: lease)
             initialMetadata = metadata
             statusMessage = "Tags saved successfully!"
             isErrorMessage = false
@@ -61,21 +77,114 @@ public class TrackInfoViewModel: ObservableObject {
             return false
         }
     }
+
+    /// Reuses a persistent readWrite grant when possible. Otherwise the user must explicitly choose
+    /// the target file or one of its containing folders; no readOnly grant is silently upgraded.
+    @MainActor
+    private func acquireTagWriteLease(for targetURL: URL, using manager: ResourceAccessManager) throws -> ScopedAccessLease? {
+        do {
+            if let existing = try manager.acquireWriteAccess(toFile: targetURL) {
+                return existing
+            }
+        } catch {
+            // A stale or revoked grant is repaired only after the user re-selects the resource below.
+        }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = targetURL.deletingLastPathComponent()
+        panel.prompt = "Grant Write Access"
+        panel.message = "Select this MP3 file or its containing folder to allow MacAmp to update its ID3 tags."
+        guard panel.runModal() == .OK, let selected = panel.url else { return nil }
+
+        var isDirectory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: selected.path, isDirectory: &isDirectory),
+              let values = try? selected.resourceValues(forKeys: [.isSymbolicLinkKey]),
+              values.isSymbolicLink == false else {
+            throw ResourceAccessError.accessDenied(selected.lastPathComponent)
+        }
+        let targetPath = targetURL.standardizedFileURL.resolvingSymlinksInPath().path
+        let selectedPath = selected.standardizedFileURL.resolvingSymlinksInPath().path
+        let coversTarget: Bool
+        if isDirectory.boolValue {
+            let prefix = selectedPath.hasSuffix("/") ? selectedPath : selectedPath + "/"
+            coversTarget = targetPath == selectedPath || targetPath.hasPrefix(prefix)
+        } else {
+            coversTarget = targetPath == selectedPath
+        }
+        guard coversTarget else {
+            throw ResourceAccessError.writeAccessRequired(targetURL.lastPathComponent)
+        }
+
+        let panelLease = try manager.adoptOpenPanelURL(selected, accessMode: .readWrite)
+        do {
+            let grant = try manager.remember(selected,
+                                             kind: isDirectory.boolValue ? .directory : .file,
+                                             accessMode: .readWrite)
+            let writeLease = try manager.acquireWriteAccess(toFile: targetURL, grantID: grant.id)
+            panelLease.close()
+            return writeLease
+        } catch {
+            panelLease.close()
+            throw error
+        }
+    }
     
+    @MainActor
     public func loadArtwork() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.jpeg, .png]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.message = "Select Cover Art image (JPEG or PNG)"
-        if panel.runModal() == .OK, let fileURL = panel.url {
-            setArtwork(from: fileURL)
+        guard panel.runModal() == .OK, let fileURL = panel.url else { return }
+        do {
+            let manager = try PlayerCoordinator.shared.resourceAccessManager()
+            let lease = try manager.adoptOpenPanelURL(fileURL)
+            defer { lease.close() }
+            guard readArtwork(from: fileURL) else {
+                statusMessage = "Unsupported or unreadable artwork file."
+                isErrorMessage = true
+                return
+            }
+        } catch {
+            statusMessage = "Couldn't access artwork: \(error.localizedDescription)"
+            isErrorMessage = true
         }
     }
-    
-    /// Load / drop a JPEG or PNG as the cover picture.
+
+    /// Load a JPEG/PNG dropped from Finder; the pasteboard's temporary scope is held during the read.
+    @MainActor
+    public func importArtwork(from fileURL: URL) {
+        do {
+            let manager = try PlayerCoordinator.shared.resourceAccessManager()
+            let lease: ScopedAccessLease
+            if let saved = try manager.acquireReadAccess(for: fileURL) {
+                guard PlayerCoordinator.isWithinExplicitDirectoryGrant(fileURL,
+                                                                          authorizedDirectories: [saved.url]) else {
+                    saved.close()
+                    throw ResourceAccessError.accessDenied(fileURL.lastPathComponent)
+                }
+                lease = saved
+            } else {
+                lease = try manager.adoptExternalURL(fileURL)
+            }
+            defer { lease.close() }
+            guard readArtwork(from: fileURL) else {
+                statusMessage = "Unsupported or unreadable artwork file."
+                isErrorMessage = true
+                return
+            }
+        } catch {
+            statusMessage = "Couldn't access artwork: \(error.localizedDescription)"
+            isErrorMessage = true
+        }
+    }
+
     @discardableResult
-    public func setArtwork(from fileURL: URL) -> Bool {
+    private func readArtwork(from fileURL: URL) -> Bool {
         let ext = fileURL.pathExtension.lowercased()
         guard ["jpg", "jpeg", "png"].contains(ext), let data = try? Data(contentsOf: fileURL) else { return false }
         metadata.artwork = ArtworkInfo(imageData: data, mimeType: ext == "png" ? "image/png" : "image/jpeg")
@@ -85,21 +194,24 @@ public class TrackInfoViewModel: ObservableObject {
         return true
     }
     
+    @MainActor
     public func exportArtwork() {
         guard let art = metadata.artwork, !art.imageData.isEmpty else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (metadata.id3v2.album.isEmpty ? "cover" : metadata.id3v2.album) + (art.mimeType == "image/png" ? ".png" : ".jpg")
         panel.allowedContentTypes = art.mimeType == "image/png" ? [.png] : [.jpeg]
-        
-        if panel.runModal() == .OK, let targetURL = panel.url {
-            do {
-                try art.imageData.write(to: targetURL)
-                statusMessage = "Saved artwork to \(targetURL.lastPathComponent)"
-                isErrorMessage = false
-            } catch {
-                statusMessage = "Failed to export: \(error.localizedDescription)"
-                isErrorMessage = true
-            }
+
+        guard panel.runModal() == .OK, let targetURL = panel.url else { return }
+        do {
+            let lease = try PlayerCoordinator.shared.resourceAccessManager()
+                .adoptOpenPanelURL(targetURL, accessMode: .readWrite)
+            defer { lease.close() }
+            try art.imageData.write(to: lease.url, options: .atomic)
+            statusMessage = "Saved artwork to \(targetURL.lastPathComponent)"
+            isErrorMessage = false
+        } catch {
+            statusMessage = "Failed to export: \(error.localizedDescription)"
+            isErrorMessage = true
         }
     }
     
@@ -345,7 +457,7 @@ public struct TrackInfoView: View {
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
-                DispatchQueue.main.async { viewModel.setArtwork(from: url) }
+                Task { @MainActor in viewModel.importArtwork(from: url) }
             }
             return true
         }

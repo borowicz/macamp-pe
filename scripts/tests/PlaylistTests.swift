@@ -424,6 +424,14 @@ func playlistTests() {
         assertEqual(PlaylistIO.resolveEntry("http://radio.example.com/stream", baseURL: base).absoluteString, "http://radio.example.com/stream", "Stream URLs stay URLs")
         let home = PlaylistIO.resolveEntry("~/Music/x.mp3", baseURL: base)
         assertTrue(home.path.hasSuffix("/Music/x.mp3") && !home.path.contains("~"), "~ expands to the home folder (\(home.path))")
+        let encodedMissing = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base,
+                                                           decodePercentEncoding: true)
+        assertEqual(encodedMissing.lastPathComponent, "not-created yet.mp3",
+                    "Percent-encoded playlist paths decode without probing the referenced file")
+        let legacyLiteralPercent = PlaylistIO.resolveEntry("not-created%20yet.mp3", baseURL: base,
+                                                           decodePercentEncoding: false)
+        assertEqual(legacyLiteralPercent.lastPathComponent, "not-created%20yet.mp3",
+                    "Literal CUE/filesystem paths preserve percent sequences")
 
         // Saving with relative paths: files under the playlist's folder relative, others absolute; round-trips
         let saveTracks = [song, near, far].map { TrackItem(url: $0, title: $0.lastPathComponent) } + [TrackItem(url: URL(string: "http://radio.example.com/stream")!, title: "r")]
@@ -442,6 +450,13 @@ func playlistTests() {
         }
         try PlaylistIO.save(tracks: saveTracks, to: music.appendingPathComponent("absolute.m3u"))
         assertTrue(try String(contentsOf: music.appendingPathComponent("absolute.m3u"), encoding: .utf8).contains(near.standardizedFileURL.path), "Absolute paths by default")
+        let percentFile = music.appendingPathComponent("literal%20name.mp3")
+        FileManager.default.createFile(atPath: percentFile.path, contents: Data())
+        let percentPlaylist = music.appendingPathComponent("percent.m3u")
+        try PlaylistIO.save(tracks: [TrackItem(url: percentFile, title: "percent")], to: percentPlaylist)
+        let percentReloaded = awaitValue { await PlaylistIO.loadEntries(from: percentPlaylist) }
+        assertEqual(percentReloaded.first?.url.standardizedFileURL, percentFile.standardizedFileURL,
+                    "MacAmp playlists escape literal percent signs and round-trip those filenames")
 
         // A VLC playlist (the kind that failed to open) loads with every file found
         let m3u = "#EXTM3U\n#EXTINF:123,Группа крови\nmp3/%231%20%D0%93%D1%80%D1%83%D0%BF%D0%BF%D0%B0%20%D0%BA%D1%80%D0%BE%D0%B2%D0%B8%20%5Bx%5D.mp3\n#EXTINF:60,Кукушка\nКукушка.mp3\n"
@@ -506,7 +521,7 @@ func playlistTests() {
         let view = PlaylistWindowView(playlist: pl)
         view.frame = NSRect(x: 0, y: 0, width: 275, height: 232)
         view.bounds = view.frame
-        var dropped: ([String], Int)?
+        var dropped: ([URL], Int)?
         view.onFilesDropped = { dropped = ($0, $1) }
 
         let topH = AppConstants.Playlist.Layout.topBarHeight, rowH = AppConstants.Playlist.trackRowHeight
@@ -521,7 +536,7 @@ func playlistTests() {
         let drag = FakeDrop(urls: [file], location: view.convert(NSPoint(x: 50, y: topH + rowH * 2 + 2), to: nil))
         assertEqual(view.draggingEntered(drag), .copy, "Finder files are accepted")
         assertTrue(view.performDragOperation(drag), "Drop accepted")
-        assertEqual(dropped?.0, [file.path], "Dropped paths passed on")
+        assertEqual(dropped?.0, [file], "Dropped URLs passed on without losing scope metadata")
         assertEqual(dropped?.1, 2, "Insertion position passed on")
 
         pl.insert(tracks: [TrackItem(url: file, title: "dropped", artist: "", duration: 30)], at: 2)
@@ -541,12 +556,25 @@ func playlistTests() {
         store.remove(Set(store.items.map(\.id)))
         let song = TrackItem(url: URL(fileURLWithPath: "/tmp/Кино - Кукушка.mp3"), title: "Кукушка", artist: "Кино", duration: 401)
         let radio = TrackItem.entry(url: URL(string: "http://radio.example.com:8000/stream")!, title: "Radio")
+        let linkedBookmark = Bookmark(title: "Linked", url: song.url, grantID: UUID())
+        let linkedData = try JSONEncoder().encode(linkedBookmark)
+        let linkedDecoded = try JSONDecoder().decode(Bookmark.self, from: linkedData)
+        assertEqual(linkedDecoded, linkedBookmark, "Bookmark's persistent grant ID round-trips")
+        var legacyBookmarkJSON = (try JSONSerialization.jsonObject(with: linkedData)) as! [String: Any]
+        legacyBookmarkJSON.removeValue(forKey: "grantID")
+        let legacyBookmarkData = try JSONSerialization.data(withJSONObject: legacyBookmarkJSON)
+        let legacyBookmark = try JSONDecoder().decode(Bookmark.self, from: legacyBookmarkData)
+        assertTrue(legacyBookmark.grantID == nil, "Bookmarks in older session.json files decode without a grant ID")
         store.add([song, radio, song])
         assertEqual(store.items.map(\.title), ["Кино - Кукушка", "Radio"], "Bookmarks use the playlist title; a file isn't added twice")
+        assertTrue(store.items.allSatisfy { $0.grantID == nil },
+                   "Bookmarks added without a ResourceAccessManager remain explicitly unlinked")
         assertEqual(PersistenceManager.shared.state.bookmarks.count, 2, "Bookmarks saved with the session")
         let data = try JSONEncoder().encode(PersistenceManager.shared.state)
         let decoded = try JSONDecoder().decode(AppState.self, from: data)
         assertEqual(decoded.bookmarks.map(\.url), [song.url, radio.url], "Bookmarks round-trip through session.json")
+        assertEqual(decoded.bookmarks.map(\.grantID), [nil, nil],
+                    "Legacy-style bookmarks retain their missing grant relationship after session decoding")
         var edited = store.items[1]
         edited.title = "My Radio"
         store.update(edited)
@@ -565,6 +593,58 @@ func playlistTests() {
         assertEqual(empty.items.last?.title, "(no bookmarks)", "Empty list shows (no bookmarks) like Winamp")
         assertTrue(empty.items.last?.isEnabled == false, "(no bookmarks) is disabled")
         assertTrue(PrefTreeItem.bookmarks.parent == nil, "Bookmarks is a top-level page, as in 2.95")
+    }
+
+    testGroup("Playlist local-entry filtering") {
+        assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/song.mp3")),
+                   "A supported local audio file is eligible for playlist import")
+        assertTrue(!PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/secrets.txt")),
+                   "A local non-media document is not eligible for playlist metadata reads")
+        assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(string: "https://radio.example.com/live")!),
+                   "Remote stream URLs do not require a local file extension grant")
+        assertTrue(PlayerCoordinator.isSupportedPlaylistEntry(URL(fileURLWithPath: "/tmp/folder.mp3")),
+                   "Extension filtering does not stat a local path before access is granted")
+    }
+
+    testGroup("CUE source authorization boundaries") {
+        let root = URL(fileURLWithPath: "/tmp/selected-music", isDirectory: true)
+        let nested = root.appendingPathComponent("Artist/album.flac")
+        let sibling = URL(fileURLWithPath: "/tmp/unselected/track.flac")
+        let prefixCollision = URL(fileURLWithPath: "/tmp/selected-music-escape/track.flac")
+        assertTrue(PlayerCoordinator.isWithinExplicitDirectoryGrant(nested, authorizedDirectories: [root]),
+                   "A CUE source inside the explicitly selected folder is covered")
+        assertTrue(!PlayerCoordinator.isWithinExplicitDirectoryGrant(sibling, authorizedDirectories: [root]),
+                   "A CUE source outside the selected folder is rejected")
+        assertTrue(!PlayerCoordinator.isWithinExplicitDirectoryGrant(prefixCollision, authorizedDirectories: [root]),
+                   "A sibling with a shared path prefix is not inside the selected folder")
+        assertTrue(PlayerCoordinator.isWithinExplicitDirectoryGrant(sibling, authorizedDirectories: []),
+                   "Legacy unsandboxed scanner callers keep their existing behavior")
+        let symlinkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-symlink-scope-test", isDirectory: true)
+        let outsideRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-symlink-outside-test", isDirectory: true)
+        try? FileManager.default.removeItem(at: symlinkRoot)
+        try? FileManager.default.removeItem(at: outsideRoot)
+        try! FileManager.default.createDirectory(at: symlinkRoot, withIntermediateDirectories: true)
+        try! FileManager.default.createDirectory(at: outsideRoot, withIntermediateDirectories: true)
+        let outsideFile = outsideRoot.appendingPathComponent("secret.mp3")
+        FileManager.default.createFile(atPath: outsideFile.path, contents: Data())
+        let escapedLink = symlinkRoot.appendingPathComponent("linked.mp3")
+        try! FileManager.default.createSymbolicLink(at: escapedLink, withDestinationURL: outsideFile)
+        assertTrue(!PlayerCoordinator.isWithinExplicitDirectoryGrant(escapedLink, authorizedDirectories: [symlinkRoot]),
+                   "A symbolic link inside a selected folder cannot escape to an outside media file")
+        let musicRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-playlist-selection-test", isDirectory: true)
+        try? FileManager.default.removeItem(at: musicRoot)
+        try! FileManager.default.createDirectory(at: musicRoot, withIntermediateDirectories: true)
+        let selectedWAV = musicRoot.appendingPathComponent("album.wav")
+        FileManager.default.createFile(atPath: selectedWAV.path, contents: Data())
+        let targetFLAC = musicRoot.appendingPathComponent("album.flac")
+        assertTrue(PlayerCoordinator.selectedResourceCoversPlaylistEntry(selectedURL: selectedWAV, targetURL: targetFLAC),
+                   "Selecting a converted audio sibling authorizes the CUE's same-stem source")
+        assertTrue(!PlayerCoordinator.selectedResourceCoversPlaylistEntry(
+            selectedURL: musicRoot.appendingPathComponent("other.wav"), targetURL: targetFLAC),
+            "A different audio file cannot authorize a CUE entry")
+        assertTrue(!PlayerCoordinator.selectedResourceCoversPlaylistEntry(
+            selectedURL: selectedWAV, targetURL: musicRoot.appendingPathComponent("album.txt")),
+            "An unrelated extension cannot use the CUE alternative-audio exception")
     }
 
     testGroup("CUE Sheets") {
@@ -598,11 +678,21 @@ func playlistTests() {
         let cueURL = dir.appendingPathComponent("album.cue")
         try cue.write(to: cueURL, atomically: true, encoding: .utf8)
 
-        let entries = CueSheet.parse(content: cue, baseURL: dir)
+        let entries = CueSheet.parse(content: cue, baseURL: dir, authorizedDirectories: [dir])
         assertEqual(entries.count, 3, "Audio tracks only (data track skipped)")
         assertEqual(entries.map(\.title), ["Группа крови", "Закрой за мной дверь", "Последний герой"], "Track titles")
         assertEqual(entries.map(\.artist), ["Кино", "Виктор Цой", "Кино"], "Track performer, else the album performer")
         assertEqual(entries[0].url.withoutPlaybackRange.standardizedFileURL, album.standardizedFileURL, "FILE .flac found as the .wav next to the sheet")
+        assertEqual(CueSheet.locate("album.flac", baseURL: dir, authorizedDirectories: [dir]).standardizedFileURL,
+                    album.standardizedFileURL,
+                    "An alternate extension is resolved only inside the selected directory")
+        assertEqual(CueSheet.locate("album.flac", baseURL: dir, authorizedDirectories: [album]).standardizedFileURL,
+                    album.standardizedFileURL,
+                    "An explicitly selected converted file can authorize its same-stem CUE alternative")
+        assertEqual(CueSheet.locate("album.flac", baseURL: dir,
+                                    authorizedDirectories: [URL(fileURLWithPath: "/tmp/other-scope", isDirectory: true)]).standardizedFileURL,
+                    dir.appendingPathComponent("album.flac").standardizedFileURL,
+                    "An alternate extension outside authorized roots is not probed or selected")
         assertTrue(abs((entries[1].url.playbackRange?.start ?? 0) - (1 + 37.0 / 75)) < 0.001, "Starts at INDEX 01 (mm:ss:ff, 75 frames/s)")
         assertTrue(abs(entries[0].duration - (1 + 37.0 / 75)) < 0.001, "Ends where the next track's INDEX 01 starts (pregap stays with the previous track)")
         assertTrue(entries[2].url.playbackRange?.end == nil, "Last track runs to the end of the file")
@@ -623,7 +713,10 @@ func playlistTests() {
         let saved = try JSONDecoder().decode(TrackItem.self, from: JSONEncoder().encode(entries[1]))
         assertEqual(saved.url, entries[1].url, "The range survives the saved playlist")
 
-        let loaded = awaitValue { await PlaylistIO.loadPlaylist(from: cueURL) }
+        let cueEntries = awaitValue {
+            await PlaylistIO.loadEntries(from: cueURL, authorizedDirectories: [dir])
+        }
+        let loaded = awaitValue { await TrackItem.resolveAll(cueEntries) }
         assertEqual(loaded.map(\.title), entries.map(\.title), "Loading the sheet keeps its titles (not the file's tags)")
         assertTrue(abs(loaded[2].duration - (4 - 3)) < 0.05, "Open-ended last track gets the rest of the file (\(loaded[2].duration))")
 

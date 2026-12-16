@@ -91,15 +91,12 @@ public class AudioMetadataService {
     
     // MARK: - Public Write API
     
-    /// Writes updated metadata (ID3v1 and ID3v2.3) in-place to the target audio file.
-    public func writeMetadata(_ metadata: AudioFileMetadata, to url: URL) throws {
-        let isSecurityScoped = url.startAccessingSecurityScopedResource()
-        defer {
-            if isSecurityScoped {
-                url.stopAccessingSecurityScopedResource()
-            }
+    /// Writes updated metadata only while the caller holds a readWrite ResourceAccessManager lease.
+    public func writeMetadata(_ metadata: AudioFileMetadata, to url: URL, using lease: ScopedAccessLease) throws {
+        guard lease.authorizesWrite(to: url) else {
+            throw ResourceAccessError.writeAccessRequired(url.lastPathComponent)
         }
-        
+
         guard FileManager.default.isWritableFile(atPath: url.path) else {
             throw NSError(domain: "MacAmp.AudioMetadataService", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "File is read-only or permission denied: \(url.lastPathComponent)"

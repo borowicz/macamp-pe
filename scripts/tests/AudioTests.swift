@@ -1225,11 +1225,16 @@ func audioTests() {
         defer {
             PersistenceManager.shared.state.diskWriterEnabled = state.diskWriterEnabled
             PersistenceManager.shared.state.diskWriterFolderStorage = state.diskWriterFolderStorage
+            PersistenceManager.shared.state.diskWriterFolderGrantID = state.diskWriterFolderGrantID
             c.playlist.clear(); c.playlist.add(tracks: saved)
         }
-        let runFolder = folder.appendingPathComponent("run")
+        let runFolder = folder.appendingPathComponent("run", isDirectory: true)
+        try FileManager.default.createDirectory(at: runFolder, withIntermediateDirectories: true)
+        let outputManager = try c.resourceAccessManager()
+        let outputGrant = try outputManager.remember(runFolder, kind: .directory, accessMode: .readWrite)
         PersistenceManager.shared.state.diskWriterEnabled = true
         PersistenceManager.shared.state.diskWriterFolder = runFolder
+        PersistenceManager.shared.state.diskWriterFolderGrantID = outputGrant.id
         PersistenceManager.shared.state.diskWriterFormat = .wav
         c.playlist.clear()
         c.playlist.add(tracks: ["One", "Two", "Three"].map { TrackItem(url: wav, title: $0) })
