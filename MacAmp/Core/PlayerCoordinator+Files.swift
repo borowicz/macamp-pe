@@ -228,6 +228,16 @@ extension PlayerCoordinator {
         if persistence.state.sortFilesOnLoad {
             urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         }
+
+        // Folder grants are created only for directories explicitly selected by the user. CUE references
+        // discovered inside those folders may use that selected scope, but may not escape it.
+        let selectedDirectories = urls.compactMap { url -> URL? in
+            guard url.isFileURL else { return nil }
+            var isDirectory = ObjCBool(false)
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+            return url
+        }
+
         // Formats only a plug-in plays, without that plug-in: say so instead of nothing happening
         let supported = AppConstants.Audio.supportedExtensions
         if let missing = urls.map({ $0.pathExtension.lowercased() })
@@ -235,20 +245,173 @@ extension PlayerCoordinator {
            let plugin = PluginManager.missingPlugin(for: missing) {
             mainView?.marquee.showTemporaryMessage("\(missing.uppercased()) files need the \(plugin) plug-in (Preferences ▸ Plug-ins ▸ Input)", duration: AppConstants.Marquee.noticeDuration)
         }
-        let (batches, continuation) = AsyncStream.makeStream(of: [TrackItem].self)
-        let scan = Task.detached(priority: .userInitiated) {
-            let skins = await PlayerCoordinator.scanURLs(urls, recursive: recursive) { continuation.yield($0) }
-            continuation.finish()
-            return skins
-        }
-        // Clearing the playlist stops a folder that is still coming in (a clear made by the callback itself doesn't count).
+
         var clears = playlist.clearCount
-        for await batch in batches {
-            guard playlist.clearCount == clears else { scan.cancel(); break }
-            each(batch)
-            clears = playlist.clearCount
+        var pendingScanURLs: [URL] = []
+
+        func scanPendingURLs() async -> Bool {
+            guard !pendingScanURLs.isEmpty else { return true }
+            let segment = pendingScanURLs
+            pendingScanURLs.removeAll()
+            let (batches, continuation) = AsyncStream.makeStream(of: [TrackItem].self)
+            let scan = Task.detached(priority: .userInitiated) {
+                let skins = await PlayerCoordinator.scanURLs(segment, recursive: recursive,
+                                                              authorizedDirectories: selectedDirectories) {
+                    continuation.yield($0)
+                }
+                continuation.finish()
+                return skins
+            }
+            var wasCleared = false
+            for await batch in batches {
+                guard playlist.clearCount == clears else {
+                    scan.cancel()
+                    wasCleared = true
+                    break
+                }
+                if !batch.isEmpty { each(batch) }
+                clears = playlist.clearCount
+            }
+            await scan.value.forEach(installAndApplySkin)
+            return !wasCleared
         }
-        await scan.value.forEach(installAndApplySkin)
+
+        for url in urls {
+            guard playlist.clearCount == clears else { break }
+            if url.isFileURL && AppConstants.Audio.playlistExtensions.contains(url.pathExtension.lowercased()) {
+                guard await scanPendingURLs() else { return }
+                do {
+                    let result = try await loadAuthorizedPlaylistTracks(from: url, using: resourceAccessManager())
+                    if !result.tracks.isEmpty {
+                        each(result.tracks)
+                        clears = playlist.clearCount
+                    }
+                    if result.skippedLocalCount > 0 {
+                        mainView?.marquee.showTemporaryMessage(
+                            "Playlist: skipped \(result.skippedLocalCount) local track(s) without explicit access.",
+                            duration: AppConstants.Marquee.noticeDuration)
+                    }
+                } catch {
+                    mainView?.marquee.showTemporaryMessage(
+                        "Couldn't open playlist \(url.lastPathComponent): \(error.localizedDescription)",
+                        duration: AppConstants.Marquee.noticeDuration)
+                }
+            } else {
+                pendingScanURLs.append(url)
+            }
+        }
+        _ = await scanPendingURLs()
+    }
+
+    /// Loads playlist metadata only after the user has separately authorized every local referenced file
+    /// through a file or directory selection. Playlist paths by themselves never create resource grants.
+    func loadAuthorizedPlaylistTracks(from playlistURL: URL, using manager: ResourceAccessManager) async throws
+        -> (tracks: [TrackItem], skippedLocalCount: Int) {
+        guard let sourceGrantID = manager.grantID(authorizingReadAccessTo: playlistURL) else {
+            throw ResourceAccessError.accessDenied(playlistURL.lastPathComponent)
+        }
+        let sourceLease = try manager.acquire(sourceGrantID)
+        defer { sourceLease.close() }
+
+        let entries = await PlaylistIO.loadEntries(from: sourceLease.url)
+        let localEntries = entries.filter { $0.url.isFileURL }
+        var grantLeases: [UUID: ScopedAccessLease] = [:]
+        var failedGrantIDs = Set<UUID>()
+
+        // Reuse existing grants first. A stale/denied grant is treated as needing a fresh user selection.
+        for entry in localEntries {
+            let fileURL = entry.url.withoutPlaybackRange
+            guard let grantID = manager.grantID(authorizingReadAccessTo: fileURL) else { continue }
+            guard grantLeases[grantID] == nil, !failedGrantIDs.contains(grantID) else { continue }
+            do {
+                grantLeases[grantID] = try manager.acquire(grantID)
+            } catch {
+                failedGrantIDs.insert(grantID)
+            }
+        }
+
+        func isCovered(by selectedURL: URL, targetURL: URL) -> Bool {
+            guard selectedURL.isFileURL, targetURL.isFileURL else { return false }
+            var isDirectory = ObjCBool(false)
+            guard FileManager.default.fileExists(atPath: selectedURL.path, isDirectory: &isDirectory) else { return false }
+            let selectedPath = selectedURL.standardizedFileURL.resolvingSymlinksInPath().path
+            let targetPath = targetURL.standardizedFileURL.resolvingSymlinksInPath().path
+            if isDirectory.boolValue {
+                let prefix = selectedPath.hasSuffix("/") ? selectedPath : selectedPath + "/"
+                return targetPath == selectedPath || targetPath.hasPrefix(prefix)
+            }
+            return targetPath == selectedPath
+        }
+
+        let needingSelection = localEntries.filter { entry in
+            guard let id = manager.grantID(authorizingReadAccessTo: entry.url.withoutPlaybackRange) else { return true }
+            return grantLeases[id] == nil
+        }
+        if !needingSelection.isEmpty {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = true
+            panel.directoryURL = playlistURL.deletingLastPathComponent()
+            panel.prompt = "Grant Track Access"
+            panel.message = "Playlist paths are untrusted. Select the local audio files or folders MacAmp may read; unselected local entries will be skipped."
+            if panel.runModal() == .OK {
+                let relevantSelections = panel.urls.filter { selected in
+                    needingSelection.contains { isCovered(by: selected, targetURL: $0.url.withoutPlaybackRange) }
+                }
+                var panelLeases: [ScopedAccessLease] = []
+                defer { panelLeases.forEach { $0.close() } }
+                for selected in relevantSelections {
+                    let lease = try manager.adoptOpenPanelURL(selected)
+                    panelLeases.append(lease)
+                    var isDirectory = ObjCBool(false)
+                    guard FileManager.default.fileExists(atPath: selected.path, isDirectory: &isDirectory) else { continue }
+                    _ = try manager.remember(selected, kind: isDirectory.boolValue ? .directory : .file,
+                                             accessMode: .readOnly)
+                }
+            }
+        }
+
+        // Acquire every bookmark-backed scope once and hold it while tags/duration are read.
+        var authorizedEntries: [TrackItem] = []
+        var skippedLocalCount = 0
+        for entry in entries {
+            guard entry.url.isFileURL else {
+                authorizedEntries.append(entry) // HTTP(S) streams do not need a local grant
+                continue
+            }
+            let fileURL = entry.url.withoutPlaybackRange
+            guard let grantID = manager.grantID(authorizingReadAccessTo: fileURL) else {
+                skippedLocalCount += 1
+                continue
+            }
+            if grantLeases[grantID] == nil, !failedGrantIDs.contains(grantID) {
+                do {
+                    grantLeases[grantID] = try manager.acquire(grantID)
+                } catch {
+                    failedGrantIDs.insert(grantID)
+                }
+            }
+            guard grantLeases[grantID] != nil, FileManager.default.fileExists(atPath: fileURL.path) else {
+                skippedLocalCount += 1
+                continue
+            }
+            authorizedEntries.append(entry)
+        }
+        defer { grantLeases.values.forEach { $0.close() } }
+        return (await TrackItem.resolveAll(authorizedEntries), skippedLocalCount)
+    }
+
+    /// Local paths inside a user-selected directory. Used for CUE FILE lines found during a recursive scan.
+    nonisolated static func isWithinExplicitDirectoryGrant(_ fileURL: URL, authorizedDirectories: [URL]) -> Bool {
+        guard fileURL.isFileURL else { return false }
+        guard !authorizedDirectories.isEmpty else { return true } // Unsandboxed test/legacy scanner.
+        let target = fileURL.standardizedFileURL.resolvingSymlinksInPath().path
+        return authorizedDirectories.contains { directory in
+            let root = directory.standardizedFileURL.resolvingSymlinksInPath().path
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            return target == root || target.hasPrefix(prefix)
+        }
     }
 
     /// Installing a plug-in runs its programs on this Mac, so it asks first (as Winamp's installers did)
@@ -348,9 +511,11 @@ extension PlayerCoordinator {
         await scanURLs(paths.map { URL(fileURLWithPath: $0) }, recursive: recursive, found: found)
     }
 
-    nonisolated static func scanURLs(_ urls: [URL], recursive: Bool = true, found: ([TrackItem]) -> Void) async -> [URL] {
+    nonisolated static func scanURLs(_ urls: [URL], recursive: Bool = true,
+                                     authorizedDirectories: [URL] = [],
+                                     found: ([TrackItem]) -> Void) async -> [URL] {
         var skins: [URL] = []
-        var loose: [TrackItem] = [] // files and playlist entries: their tags are read at once, in parallel
+        var loose: [TrackItem] = []
         func flush() async {
             guard !loose.isEmpty else { return }
             found(await TrackItem.resolveAll(loose))
@@ -360,15 +525,17 @@ extension PlayerCoordinator {
         let skinExtensions = AppConstants.Audio.skinExtensions
         let playlistExtensions = AppConstants.Audio.playlistExtensions
         let fm = FileManager.default
-        
+
         for url in urls {
             let path = url.path
             let ext = url.pathExtension.lowercased()
-            
+
             if skinExtensions.contains(ext) {
                 skins.append(url)
             } else if playlistExtensions.contains(ext) {
-                loose.append(contentsOf: await PlaylistIO.loadEntries(from: url))
+                // Top-level playlists must pass through loadAuthorizedPlaylistTracks on the main actor.
+                // This background scanner never dereferences untrusted playlist paths.
+                continue
             } else {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: path, isDirectory: &isDir) else { continue }
@@ -379,9 +546,10 @@ extension PlayerCoordinator {
                         continue
                     }
                     await flush()
-                    await scanFolder(url, recursive: recursive, found: found)
+                    await scanFolder(url, recursive: recursive,
+                                     authorizedDirectories: authorizedDirectories, found: found)
                 } else if audioExtensions.contains(ext) {
-                    loose += await PluginConversion.songs(of: url).map { TrackItem.entry(url: $0) } // an NSF: one per song
+                    loose += await PluginConversion.songs(of: url).map { TrackItem.entry(url: $0) }
                 }
             }
         }
@@ -391,25 +559,38 @@ extension PlayerCoordinator {
 
     /// A folder's audio files, recursively and in name order like Winamp's "Add directory", one directory per batch.
     /// They go in by file name: PlaylistModel.prefetchMetadata reads tags and lengths once they are in the list.
-    private nonisolated static func scanFolder(_ folder: URL, recursive: Bool, found: ([TrackItem]) -> Void) async {
+    private nonisolated static func scanFolder(_ folder: URL, recursive: Bool,
+                                                authorizedDirectories: [URL],
+                                                found: ([TrackItem]) -> Void) async {
         let audioExtensions = AppConstants.Audio.supportedExtensions
         let items = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-        // An album rip with a CUE sheet is listed as its tracks, not as one long file
-        // shortcut: a sheet only hides files of its own folder; look across folders if rips ever keep the audio elsewhere
+        // The selected folder grant is authority for descendants only. CUE FILE lines outside its root
+        // are untrusted references and are not passed to metadata readers or playback.
         let sheets = items.filter { $0.pathExtension.lowercased() == "cue" }
-            .compactMap { cue in (try? Data(contentsOf: cue)).map { (cue, TextEncoding.decode($0)) } }
-        let covered = Set(sheets.flatMap { CueSheet.referencedFiles(content: $0.1, baseURL: folder) })
+            .compactMap { cue -> (url: URL, content: String, entries: [TrackItem], references: Set<URL>)? in
+                guard let data = try? Data(contentsOf: cue) else { return nil }
+                let content = TextEncoding.decode(data)
+                let entries = CueSheet.parse(content: content, baseURL: folder).filter {
+                    isWithinExplicitDirectoryGrant($0.url.withoutPlaybackRange,
+                                                    authorizedDirectories: authorizedDirectories)
+                }
+                let references = Set(CueSheet.referencedFiles(content: content, baseURL: folder).filter {
+                    isWithinExplicitDirectoryGrant($0, authorizedDirectories: authorizedDirectories)
+                })
+                return (cue, content, entries, references)
+            }
+        let covered = Set(sheets.flatMap(\.references))
         var entries: [TrackItem] = []
         for item in items where !Task.isCancelled {
             if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 guard recursive else { continue }
                 if !entries.isEmpty { found(entries) }
                 entries = []
-                await scanFolder(item, recursive: true, found: found)
-            } else if let sheet = sheets.first(where: { $0.0 == item }) {
+                await scanFolder(item, recursive: true, authorizedDirectories: authorizedDirectories, found: found)
+            } else if let sheet = sheets.first(where: { $0.url == item }) {
                 // CUE tracks are read now: prefetch would give them the album file's tags and length
-                entries += await TrackItem.resolveAll(CueSheet.parse(content: sheet.1, baseURL: folder))
+                entries += await TrackItem.resolveAll(sheet.entries)
             } else if audioExtensions.contains(item.pathExtension.lowercased()), !covered.contains(item.standardizedFileURL) {
                 entries += await PluginConversion.songs(of: item).map { TrackItem.entry(url: $0) }
             }

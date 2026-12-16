@@ -147,8 +147,30 @@ enum LibraryActions {
         panel.allowedContentTypes = AppConstants.Audio.playlistExtensions.compactMap { .init(filenameExtension: $0) }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { @MainActor in
-            let tracks = await PlaylistIO.loadPlaylist(from: url)
-            MediaLibrary.shared.createPlaylist(named: url.deletingPathExtension().lastPathComponent, tracks: tracks)
+            do {
+                let manager = try coordinator.resourceAccessManager()
+                let panelLease = try manager.adoptOpenPanelURL(url)
+                defer { panelLease.close() }
+                try coordinator.rememberSelectedResources([url], using: manager)
+                let result = try await coordinator.loadAuthorizedPlaylistTracks(from: url, using: manager)
+                guard !result.tracks.isEmpty else {
+                    coordinator.mainView?.marquee.showTemporaryMessage(
+                        "Playlist import skipped: no authorized local tracks or remote streams.",
+                        duration: AppConstants.Marquee.noticeDuration)
+                    return
+                }
+                MediaLibrary.shared.createPlaylist(named: url.deletingPathExtension().lastPathComponent,
+                                                   tracks: result.tracks)
+                if result.skippedLocalCount > 0 {
+                    coordinator.mainView?.marquee.showTemporaryMessage(
+                        "Playlist imported; skipped \(result.skippedLocalCount) local track(s) without explicit access.",
+                        duration: AppConstants.Marquee.noticeDuration)
+                }
+            } catch {
+                coordinator.mainView?.marquee.showTemporaryMessage(
+                    "Couldn't import playlist: \(error.localizedDescription)",
+                    duration: AppConstants.Marquee.noticeDuration)
+            }
         }
     }
 

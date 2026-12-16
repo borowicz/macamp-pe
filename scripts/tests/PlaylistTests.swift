@@ -580,6 +580,21 @@ func playlistTests() {
         assertTrue(PrefTreeItem.bookmarks.parent == nil, "Bookmarks is a top-level page, as in 2.95")
     }
 
+    testGroup("CUE source authorization boundaries") {
+        let root = URL(fileURLWithPath: "/tmp/selected-music", isDirectory: true)
+        let nested = root.appendingPathComponent("Artist/album.flac")
+        let sibling = URL(fileURLWithPath: "/tmp/unselected/track.flac")
+        let prefixCollision = URL(fileURLWithPath: "/tmp/selected-music-escape/track.flac")
+        assertTrue(PlayerCoordinator.isWithinExplicitDirectoryGrant(nested, authorizedDirectories: [root]),
+                   "A CUE source inside the explicitly selected folder is covered")
+        assertTrue(!PlayerCoordinator.isWithinExplicitDirectoryGrant(sibling, authorizedDirectories: [root]),
+                   "A CUE source outside the selected folder is rejected")
+        assertTrue(!PlayerCoordinator.isWithinExplicitDirectoryGrant(prefixCollision, authorizedDirectories: [root]),
+                   "A sibling with a shared path prefix is not inside the selected folder")
+        assertTrue(PlayerCoordinator.isWithinExplicitDirectoryGrant(sibling, authorizedDirectories: []),
+                   "Legacy unsandboxed scanner callers keep their existing behavior")
+    }
+
     testGroup("CUE Sheets") {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/cue/Альбом", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
