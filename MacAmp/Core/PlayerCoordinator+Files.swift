@@ -352,7 +352,8 @@ extension PlayerCoordinator {
         }
         defer { sourceLease.close() }
 
-        var entries = await PlaylistIO.loadEntries(from: sourceLease.url, authorizedDirectories: [])
+        // The lease URL is the granted root (often a parent directory), not necessarily the playlist file.
+        var entries = await PlaylistIO.loadEntries(from: playlistURL, authorizedDirectories: [])
         let localEntries = entries.filter { $0.url.isFileURL }
         var scopeLeases: [String: ScopedAccessLease] = [:]
         var authorizedEntryIDs = Set<UUID>()
@@ -434,7 +435,7 @@ extension PlayerCoordinator {
         // CUE may name a missing extension (for example .flac when the user has a .wav rip).
         // Re-resolve such alternatives only inside scopes that have already been granted.
         let authorizedDirectories = Array(scopeLeases.values.map(\.url))
-        entries = await PlaylistIO.loadEntries(from: sourceLease.url, authorizedDirectories: authorizedDirectories)
+        entries = await PlaylistIO.loadEntries(from: playlistURL, authorizedDirectories: authorizedDirectories)
         authorizedEntryIDs.removeAll()
         entries.filter { $0.url.isFileURL }.forEach(acquireScope)
 
