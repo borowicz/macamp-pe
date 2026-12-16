@@ -582,10 +582,10 @@ extension PlayerCoordinator {
                 guard let data = try? Data(contentsOf: cue) else { return nil }
                 let content = TextEncoding.decode(data)
                 let entries = CueSheet.parse(content: content, baseURL: folder,
-                                             authorizedDirectories: authorizedDirectories).filter {
-                    authorizedDirectories.map {
-                        isWithinExplicitDirectoryGrant($0.url.withoutPlaybackRange, authorizedDirectories: $0)
-                    } ?? true
+                                             authorizedDirectories: authorizedDirectories).filter { entry in
+                    guard let authorizedDirectories else { return true }
+                    return isWithinExplicitDirectoryGrant(entry.url.withoutPlaybackRange,
+                                                          authorizedDirectories: authorizedDirectories)
                 }
                 let references = Set(CueSheet.referencedFiles(content: content, baseURL: folder,
                                                               authorizedDirectories: authorizedDirectories))
