@@ -238,7 +238,21 @@ func resourceAccessTests() {
         try! FileManager.default.createDirectory(at: albumFolder, withIntermediateDirectories: true)
         let targetFile = albumFolder.appendingPathComponent("track.mp3")
         FileManager.default.createFile(atPath: targetFile.path, contents: Data([1, 2, 3]))
+        let directoryWithAudioExtension = albumFolder.appendingPathComponent("fake.mp3", isDirectory: true)
+        try! FileManager.default.createDirectory(at: directoryWithAudioExtension, withIntermediateDirectories: true)
+        do {
+            _ = try manager.acquireWriteAccess(toFile: directoryWithAudioExtension)
+            assertTrue(false, "A directory with an audio extension is not a writable media file")
+        } catch ResourceAccessError.accessDenied(_) {
+            assertTrue(true, "File write leases require a regular file")
+        } catch {
+            assertTrue(false, "Unexpected error: \\(error)")
+        }
         let readOnlyFile = try! manager.remember(targetFile, kind: .file, accessMode: .readOnly)
+        let readOnlyFileLease = try! manager.acquire(readOnlyFile.id)
+        assertTrue(!readOnlyFileLease.authorizesWrite(to: targetFile),
+                   "A read-only lease cannot authorize a metadata write")
+        readOnlyFileLease.close()
         assertTrue(try! manager.acquireWriteAccess(toFile: targetFile) == nil,
                    "A read-only exact file grant cannot authorize tag writing")
         let writeFile = try! manager.remember(targetFile, kind: .file, accessMode: .readWrite)

@@ -112,7 +112,9 @@ public final class ScopedAccessLease {
     /// True only when this active readWrite scope covers the target after resolving symlinks.
     /// A file scope authorizes that exact file; a directory scope authorizes descendants.
     public func authorizesWrite(to target: URL) -> Bool {
-        guard target.isFileURL, accessMode == .readWrite else { return false }
+        guard target.isFileURL, accessMode == .readWrite,
+              let targetValues = try? target.resourceValues(forKeys: [.isRegularFileKey]),
+              targetValues.isRegularFile == true else { return false }
         lock.lock()
         let active = !isClosed
         lock.unlock()
@@ -310,6 +312,10 @@ public final class ResourceAccessManager {
     /// Exact file grants take precedence over parent directories; read-only grants never qualify.
     public func acquireWriteAccess(toFile fileURL: URL) throws -> ScopedAccessLease? {
         guard fileURL.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+              values.isRegularFile == true else {
+            throw ResourceAccessError.accessDenied(fileURL.lastPathComponent)
+        }
         let targetPath = fileURL.standardizedFileURL.path
         let candidates = grantsByID.values.compactMap { grant -> (grant: ResourceGrant, specificity: Int)? in
             guard grant.accessMode == .readWrite,
@@ -339,6 +345,10 @@ public final class ResourceAccessManager {
     /// Acquires one exact readWrite file grant or a readWrite directory grant containing the file.
     public func acquireWriteAccess(toFile fileURL: URL, grantID: UUID) throws -> ScopedAccessLease {
         guard fileURL.isFileURL else { throw ResourceAccessError.fileURLRequired }
+        guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+              values.isRegularFile == true else {
+            throw ResourceAccessError.accessDenied(fileURL.lastPathComponent)
+        }
         guard let grant = grantsByID[grantID] else { throw ResourceAccessError.grantNotFound(grantID) }
         guard grant.accessMode == .readWrite else {
             throw ResourceAccessError.writeAccessRequired(fileURL.lastPathComponent)
