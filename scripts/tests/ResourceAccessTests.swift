@@ -68,7 +68,7 @@ func resourceAccessTests() {
         assertEqual(parentAttributesAfter[.posixPermissions] as? NSNumber, parentModeBefore, "Store does not change its parent directory permissions")
 
         let corruptURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MacAmp-Corrupt-ResourceGrants-\\(UUID().uuidString).json")
+            .appendingPathComponent("MacAmp-Corrupt-ResourceGrants-\(UUID().uuidString).json")
         let corruptData = Data("{not valid resource grant JSON".utf8)
         try! corruptData.write(to: corruptURL)
         let corruptStore = JSONResourceGrantStore(fileURL: corruptURL)

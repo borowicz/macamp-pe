@@ -849,6 +849,16 @@ func libraryTests() {
         let failedDBURL = dir.appendingPathComponent("failed-migration.sqlite")
         let versionOne = LibraryDatabase(url: failedDBURL, migrations: [LibraryDatabase.defaultMigrations[0]])
         assertEqual(versionOne.schemaVersion, 1, "Test database is at schema v1 before upgrade")
+        var rawDatabase: OpaquePointer?
+        assertEqual(sqlite3_open(failedDBURL.path, &rawDatabase), SQLITE_OK,
+                    "Can open the v1 database to seed a legacy path-only folder row")
+        if let rawDatabase {
+            defer { sqlite3_close(rawDatabase) }
+            assertEqual(sqlite3_exec(rawDatabase,
+                                     "INSERT INTO library_folders(path) VALUES('/Legacy/Music');",
+                                     nil, nil, nil),
+                        SQLITE_OK, "Seed a v1 legacy folder row")
+        }
         let blocked = LibraryDatabase(url: failedDBURL, migrations: [(2, "ALTER TABLE missing_table ADD COLUMN grant_id TEXT;")])
         assertEqual(blocked.schemaVersion, 1, "A failed migration leaves PRAGMA user_version unchanged")
         assertTrue(blocked.isReadOnly && blocked.migrationBlocked,
@@ -859,6 +869,8 @@ func libraryTests() {
         assertTrue(!blocked.saveLibrary(items: [], folders: [], views: [], playlists: []),
                    "A database with a blocked migration rejects writes")
         let v1Snapshot = blocked.loadLibrary()
+        assertEqual(v1Snapshot.folders.map(\.path), ["/Legacy/Music"],
+                    "A v1 database keeps legacy folder paths readable after a blocked upgrade")
         assertTrue(v1Snapshot.folderGrantIDs.isEmpty,
                    "A v1 database loads path-only folders without inventing grant IDs")
 
